@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>GoalXO Live</title>
+<!--
+  TikTok LIVE Studio overlay (web source, transparent background): a GoalXO card that pops up every 30 s.
+  Options in the URL:  ?lang=fr|en|es   &every=30 (seconds between two pop-ups)   &show=9 (seconds on screen)
+                       &pos=bottom|top|center   &demo=1 (dark background, to preview it in a browser)   &still=1 (no animation, for screenshots)
+-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@700;800;900&display=block">
+<style>
+:root { --lime:#c8ff3d; --ink:#0a0c0f; --paper:#f4f5f1; --u:min(calc(100vw / 1000), calc(100vh / 440)); }
+* { box-sizing:border-box; margin:0; padding:0; }
+html, body { width:100%; height:100%; overflow:hidden; background:transparent; }
+body.demo { background:#2a3140 linear-gradient(160deg,#39465c,#14181f); }
+.stage { position:fixed; inset:0; display:flex; justify-content:center; align-items:flex-end; padding:calc(40 * var(--u)) calc(30 * var(--u)); }
+.stage.top { align-items:flex-start; } .stage.center { align-items:center; }
+
+.card { position:relative; width:calc(940 * var(--u)); display:flex; align-items:center; gap:calc(34 * var(--u));
+  padding:calc(30 * var(--u)) calc(38 * var(--u)) calc(30 * var(--u)) calc(30 * var(--u));
+  background:var(--ink); border-radius:calc(34 * var(--u)); border:calc(4 * var(--u)) solid var(--lime);
+  box-shadow:0 calc(18 * var(--u)) calc(50 * var(--u)) rgba(0,0,0,.45); overflow:hidden;
+  opacity:0; transform:translateY(calc(60 * var(--u))) scale(.92); visibility:hidden; }
+.card.in { visibility:visible; animation:pop .7s cubic-bezier(.2,1.4,.4,1) forwards; }
+.card.out { visibility:visible; animation:leave .5s ease-in forwards; }
+@keyframes pop { 0% { opacity:0; transform:translateY(calc(60 * var(--u))) scale(.92); } 100% { opacity:1; transform:none; } }
+@keyframes leave { from { opacity:1; transform:none; } to { opacity:0; transform:translateY(calc(40 * var(--u))) scale(.96); } }
+/* a light sweep across the card once it is in */
+.card::after { content:''; position:absolute; top:0; bottom:0; width:40%; left:-60%;
+  background:linear-gradient(100deg, transparent, rgba(200,255,61,.18), transparent); transform:skewX(-18deg); }
+.card.in::after { animation:sweep 1.1s .6s ease-out; }
+@keyframes sweep { to { left:130%; } }
+
+/* mini tic tac toe, filled move by move, then the winning line */
+.grid { position:relative; flex:none; width:calc(200 * var(--u)); height:calc(200 * var(--u)); display:grid;
+  grid-template:repeat(3,1fr)/repeat(3,1fr); gap:calc(7 * var(--u)); }
+.cell { background:rgba(255,255,255,.07); border-radius:calc(12 * var(--u)); display:grid; place-items:center;
+  font-family:'Bebas Neue',Impact,sans-serif; font-size:calc(58 * var(--u)); line-height:1; padding-top:calc(5 * var(--u)); }
+.cell span { opacity:0; transform:scale(.3); display:block; }
+.cell span.x { color:var(--paper); } .cell span.o { color:var(--lime); }
+.cell span.on { animation:mark .35s cubic-bezier(.2,1.6,.4,1) forwards; }
+@keyframes mark { to { opacity:1; transform:none; } }
+.cell.win { background:var(--lime); } .cell.win span { color:var(--ink); }
+
+.text { min-width:0; flex:1; }
+.logo { font-family:'Bebas Neue',Impact,sans-serif; font-size:calc(40 * var(--u)); line-height:1; color:var(--paper); display:flex; align-items:center; letter-spacing:.02em; }
+.logo b { font-weight:400; background:var(--lime); color:var(--ink); padding:calc(2 * var(--u)) calc(6 * var(--u)) 0; margin-left:calc(6 * var(--u)); }
+.live { margin-left:auto; font-family:Inter,system-ui,sans-serif; font-weight:800; font-size:calc(17 * var(--u)); letter-spacing:.18em; color:var(--lime);
+  display:flex; align-items:center; gap:calc(10 * var(--u)); }
+.live i { width:calc(12 * var(--u)); height:calc(12 * var(--u)); border-radius:50%; background:#ff4d6d; animation:blink 1s infinite alternate; }
+@keyframes blink { to { opacity:.25; } }
+.head { font-family:'Bebas Neue',Impact,sans-serif; color:var(--paper); font-size:calc(86 * var(--u)); line-height:.92; margin-top:calc(14 * var(--u)); letter-spacing:.005em; }
+.head em { font-style:normal; color:var(--lime); }
+.sub { margin-top:calc(14 * var(--u)); font-family:Inter,system-ui,sans-serif; font-weight:800; font-size:calc(27 * var(--u)); letter-spacing:-.02em; color:rgba(244,245,241,.72); }
+.sub b { color:var(--ink); background:var(--lime); padding:0 calc(8 * var(--u)); border-radius:calc(6 * var(--u)); font-weight:900; }
+.word { display:inline-block; opacity:0; transform:translateY(40%); }
+.card.in .word { animation:word .45s cubic-bezier(.2,1.3,.4,1) forwards; }
+@keyframes word { to { opacity:1; transform:none; } }
+/* ?still=1: the card shown as it ends up, without animations (for screenshots) */
+.still .card, .still .word, .still .cell span.on { animation:none !important; opacity:1; transform:none; visibility:visible; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="card" id="card">
+    <div class="grid" id="grid"></div>
+    <div class="text">
+      <div class="logo">GOAL<b>XO</b><span class="live"><i></i>LIVE</span></div>
+      <div class="head" id="head"></div>
+      <div class="sub" id="sub"></div>
+    </div>
+  </div>
+</div>
+<script>
+const q = new URLSearchParams(location.search)
+const lang = ['fr', 'en', 'es'].includes(q.get('lang')) ? q.get('lang') : 'fr'
+const EVERY = Math.max(10, Number(q.get('every')) || 30) * 1000
+const SHOW = Math.max(4, Number(q.get('show')) || 9) * 1000
+if (q.get('demo')) document.body.classList.add('demo')
+if (q.get('still')) document.body.classList.add('still')
+const pos = q.get('pos'); if (pos === 'top' || pos === 'center') document.getElementById('stage').classList.add(pos)
+document.documentElement.lang = lang
+
+// *words* are drawn in lime. One message per pop-up, in turn.
+const MESSAGES = {
+  fr: [
+    ['Viens tester *ta culture foot*', 'Gratuit sur <b>goalxo.fun</b>'],
+    ['Tu crois tout *savoir sur le foot ?*', 'Prouve-le sur <b>goalxo.fun</b>'],
+    ['Tic Tac Toe, quiz, *XOGuessr…*', 'Viens jouer sur <b>goalxo.fun</b>'],
+    ['Défie-moi *en ligne*', 'Lien en bio · <b>goalxo.fun</b>'],
+  ],
+  en: [
+    ['Test your *football knowledge*', 'Free on <b>goalxo.fun</b>'],
+    ['Think you know *football?*', 'Prove it on <b>goalxo.fun</b>'],
+    ['Tic Tac Toe, quiz, *XOGuessr…*', 'Come play on <b>goalxo.fun</b>'],
+    ['Challenge me *online*', 'Link in bio · <b>goalxo.fun</b>'],
+  ],
+  es: [
+    ['Pon a prueba *tu cultura futbolera*', 'Gratis en <b>goalxo.fun</b>'],
+    ['¿Crees que lo sabes *todo de fútbol?*', 'Demuéstralo en <b>goalxo.fun</b>'],
+    ['Tic Tac Toe, quiz, *XOGuessr…*', 'Ven a jugar en <b>goalxo.fun</b>'],
+    ['Rétame *online*', 'Enlace en la bio · <b>goalxo.fun</b>'],
+  ],
+}[lang]
+
+// A few short games that end in a line (cell indexes, X and O in turn), and the winning line.
+const GAMES = [
+  { moves: [4, 0, 2, 6, 3, 5, 1, 8, 7], win: [1, 4, 7] },
+  { moves: [0, 4, 1, 2, 8, 6], win: [2, 4, 6] },
+  { moves: [4, 1, 0, 8, 6, 2, 3], win: [0, 3, 6] },
+]
+
+const card = document.getElementById('card'), grid = document.getElementById('grid')
+const head = document.getElementById('head'), sub = document.getElementById('sub')
+let n = 0, timers = []
+const later = (ms, fn) => timers.push(setTimeout(fn, ms))
+
+function words(s) {
+  return s.split('*').map((part, i) => part.split(' ').filter(Boolean)
+    .map((w) => i % 2 ? `<em class="word">${w}</em>` : `<span class="word">${w}</span>`).join(' ')).join(' ')
+}
+
+function show() {
+  timers.forEach(clearTimeout); timers = []
+  const [h, s] = MESSAGES[n % MESSAGES.length], game = GAMES[n % GAMES.length]
+  n++
+  head.innerHTML = words(h)
+  sub.innerHTML = s
+  head.querySelectorAll('.word').forEach((w, i) => { w.style.animationDelay = `${0.25 + i * 0.07}s` })
+  grid.innerHTML = Array.from({ length: 9 }, () => '<div class="cell"><span></span></div>').join('')
+  const cells = [...grid.children]
+  game.moves.forEach((c, i) => later(500 + i * 260, () => {
+    const sp = cells[c].firstChild
+    sp.textContent = i % 2 ? 'O' : 'X'; sp.className = (i % 2 ? 'o' : 'x') + ' on'
+  }))
+  later(500 + game.moves.length * 260 + 150, () => game.win.forEach((c, i) => later(i * 110, () => cells[c].classList.add('win'))))
+  card.className = 'card'; void card.offsetWidth; card.className = 'card in'
+  later(SHOW, () => { card.className = 'card out' })
+}
+
+// Once the fonts are in, a first pop-up after 2 s, then every EVERY.
+document.fonts.ready.then(() => {
+  setTimeout(() => { show(); setInterval(show, EVERY) }, q.get('now') ? 0 : 2000)
+})
+</script>
+</body>
+</html>
