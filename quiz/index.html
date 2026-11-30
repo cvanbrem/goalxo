@@ -330,7 +330,7 @@ const THEMES = (P.get('themes') || '').split('|').map(normalize).filter(Boolean)
 const quizPool = QUIZ.filter((q) => q.d >= LEVEL[0] && q.d <= LEVEL[1] && q.q[LANG] &&
   (!THEMES.length || THEMES.some((t) => ` ${normalize(q.q[LANG] + ' ' + q.r[LANG])} `.includes(` ${t} `))))
 const topPool = TOP.filter((t) => TLEVELS.includes(t.level))
-const careerPool = CAREER.filter((p) => p.pop >= num('cpop', 0, 0, 500))
+const careerPool = CAREER.filter((p) => p.pop >= num('cpop', 74, 0, 500))   // ~150 joueurs les plus connus
 // Un live = un identifiant (s=…, donné par la régie) : nouveau live → classement à zéro ; même live rechargé → on reprend où on en était.
 const SESSION = P.get('s') || ''
 const clearLive = () => { for (const k of ['scores', 'used-q', 'used-t', 'used-c', 'state']) try { localStorage.removeItem('goalxo-live-' + k) } catch {} }
