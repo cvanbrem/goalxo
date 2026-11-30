@@ -314,6 +314,7 @@ function feedLine(cls, user, text, pts) {
   const feed = $('feed')
   feed.append(line)
   while (feed.children.length > 4) feed.firstChild.remove()
+  while (feed.children.length > 1 && feed.scrollHeight > feed.clientHeight + 1) feed.firstChild.remove()
 }
 
 function onChat(user, text) {
