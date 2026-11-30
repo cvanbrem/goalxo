@@ -6,19 +6,20 @@
 <meta name="robots" content="noindex">
 <title>GoalXO · Quiz Live</title>
 <!--
-  Quiz GoalXO pour TikTok LIVE (source « Lien » de LIVE Studio, fond transparent).
+  Jeux GoalXO pour TikTok LIVE (source « Lien » de LIVE Studio, fond transparent) : Quiz, Top 10, Carrière.
   Les viewers répondent dans le chat ; les réponses sont validées comme dans l'appli (src/quiz/match.ts).
   Le chat arrive par le WebSocket de TikFinity (gratuit, à lancer à côté et connecter à ton compte TikTok).
+  Le plus simple : composer le lien avec la régie (artefact « Régie GoalXO Live »).
 
   Options dans l'URL :
-    ?lang=fr|en|es|pt      langue des questions (fr)
-    &sec=20                secondes par question (8 à 60)
-    &level=easy|medium|hard   (medium = questions faciles à moyennes)
-    &board=5               classement toutes les N questions
-    &pos=top|center|bottom   où poser la carte (center)
-    &ws=ws://localhost:21213/   autre source de chat (TikFinity par défaut)
-    &reset=1               remet le classement à zéro
-    &demo=1                fond sombre + faux chat, pour tester sans être en live
+    ?prog=q,q:3578e7fa,t:ucl-scorers,c:11571   les manches dans l'ordre (q quiz, t top 10, c carrière ; :id = imposé, sinon au hasard)
+    &mix=q3t1c1            après le programme : tirage au hasard avec ces poids
+    &dur=45                durée du live en minutes, puis podium final (0 = sans fin)
+    &sec=20 &tsec=60 &csec=30   secondes d'une question, d'un Top 10, d'une carrière
+    &level=easy|medium|hard   niveau du quiz · &tlevel=easy,medium   niveaux des Top 10 · &themes=ligue 1|psg   thèmes du quiz
+    &board=5               classement toutes les N manches
+    &lang=fr|en|es|pt · &pos=top|center|bottom · &ws=ws://localhost:21213/ (autre source de chat)
+    &reset=1               remet le classement à zéro · &demo=1   fond sombre + faux chat
 -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@600;700;800;900&display=block">
 <style>
@@ -122,6 +123,32 @@ body.demo { background:#2a3140 linear-gradient(160deg,#39465c,#14181f); }
 .toast.on { transform:translate(-50%, 0); }
 .status { position:absolute; right:calc(24 * var(--u)); bottom:calc(18 * var(--u)); font-weight:700; font-size:calc(18 * var(--u)); color:var(--red); display:none; z-index:6; }
 .status.on { display:block; }
+
+/* top 10 */
+.ttitle { font-weight:800; font-size:calc(44 * var(--u)); line-height:1.1; letter-spacing:-.02em; margin-top:calc(22 * var(--u)); text-wrap:balance; }
+.tgrid { margin-top:calc(22 * var(--u)); display:grid; grid-template-columns:1fr 1fr; grid-auto-flow:column; grid-template-rows:repeat(var(--rows,5), auto); gap:calc(10 * var(--u)) calc(14 * var(--u)); }
+.trow { display:flex; align-items:center; gap:calc(12 * var(--u)); background:rgba(255,255,255,.06); border-radius:calc(14 * var(--u));
+  padding:calc(8 * var(--u)) calc(14 * var(--u)); min-height:calc(92 * var(--u)); min-width:0; }
+.trow .rk { width:calc(40 * var(--u)); font-size:calc(42 * var(--u)); color:var(--dim); line-height:1; padding-top:calc(4 * var(--u)); flex:none; }
+.trow .nm { flex:1; min-width:0; font-weight:800; font-size:calc(27 * var(--u)); line-height:1.1; overflow:hidden; }
+.trow .nm span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.trow .nm small { display:block; font-weight:700; font-size:calc(18 * var(--u)); opacity:.75; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.trow .vl { font-size:calc(36 * var(--u)); line-height:1; color:var(--lime); flex:none; padding-top:calc(4 * var(--u)); }
+.trow.hidden .nm span { color:rgba(244,245,241,.28); letter-spacing:.1em; }
+.trow.found { background:var(--lime); color:var(--ink); animation:flash .6s; } .trow.found .rk, .trow.found .vl { color:var(--ink); }
+.trow.missed .nm span { color:var(--dim); }
+/* carrière */
+.crows { margin-top:calc(18 * var(--u)); display:flex; flex-direction:column; gap:calc(8 * var(--u)); }
+.crow { display:flex; align-items:center; gap:calc(16 * var(--u)); font-weight:800; font-size:calc(30 * var(--u)); background:rgba(255,255,255,.06);
+  border-radius:calc(12 * var(--u)); padding:calc(6 * var(--u)) calc(16 * var(--u)); }
+.crow .yr { width:calc(170 * var(--u)); flex:none; font-size:calc(34 * var(--u)); color:var(--dim); line-height:1; padding-top:calc(4 * var(--u)); }
+.crow .cl { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.crow .st { flex:none; font-size:calc(22 * var(--u)); color:var(--dim); font-weight:700; }
+.crow.masked .cl { color:rgba(244,245,241,.35); letter-spacing:.06em; }
+.crow.shown .cl { color:var(--lime); }
+.crow.new { animation:flash .6s; }
+.feed.small .line { font-size:calc(24 * var(--u)); }
+.final { color:var(--lime); }
 </style>
 </head>
 <body>
@@ -142,7 +169,23 @@ body.demo { background:#2a3140 linear-gradient(160deg,#39465c,#14181f); }
       <div class="found" id="found"></div>
     </div>
 
-    <div class="screen" id="sAnswer">
+    
+    <div class="screen" id="sTop">
+      <div class="ttitle" id="tTitle"></div>
+      <div class="timer"><div class="track"><div class="fill" id="tFill"></div></div><div class="secs bebas" id="tSecs"></div></div>
+      <div class="tgrid" id="tGrid"></div>
+      <div class="found" id="tFound"></div>
+    </div>
+
+    <div class="screen" id="sCareer">
+      <div class="ttitle" id="cTitle"></div>
+      <div class="timer"><div class="track"><div class="fill" id="cFill"></div></div><div class="secs bebas" id="cSecs"></div></div>
+      <div class="crows" id="cRows"></div>
+      <div class="feed small" id="cFeed"></div>
+      <div class="found" id="cFound"></div>
+    </div>
+
+<div class="screen" id="sAnswer">
       <div class="kicker" id="ansKicker"></div>
       <div class="answer bebas" id="answer"></div>
       <div class="rows" id="finders"></div>
@@ -169,12 +212,18 @@ body.demo { background:#2a3140 linear-gradient(160deg,#39465c,#14181f); }
   </div>
 </div>
 <script src="questions.js"></script>
+<script src="top10.js"></script>
+<script src="carriere.js"></script>
 <script>
 const P = new URLSearchParams(location.search)
+const num = (k, def, lo, hi) => Math.min(hi, Math.max(lo, Number(P.get(k)) || def))
 const LANG = ['fr', 'en', 'es', 'pt'].includes(P.get('lang')) ? P.get('lang') : 'fr'
-const SEC = Math.min(60, Math.max(8, Number(P.get('sec')) || 20))
+const LI = { fr: 0, en: 1, es: 2, pt: 3 }[LANG]
+const SEC = num('sec', 20, 8, 60), TSEC = num('tsec', 60, 20, 180), CSEC = num('csec', 30, 10, 90)
 const LEVEL = { easy: [1, 30], medium: [1, 55], hard: [40, 100] }[P.get('level')] || [1, 55]
-const BOARD_EVERY = Math.max(2, Number(P.get('board')) || 5)
+const TLEVELS = (P.get('tlevel') || 'easy,medium').split(',')
+const BOARD_EVERY = num('board', 5, 2, 50)
+const DUR = num('dur', 0, 0, 600)   // minutes ; 0 = sans fin
 const WS_URL = P.get('ws') || 'ws://localhost:21213/'
 const DEMO = !!P.get('demo')
 if (DEMO) document.body.classList.add('demo')
@@ -182,44 +231,47 @@ const pos = P.get('pos'); if (pos === 'top' || pos === 'bottom') document.getEle
 document.documentElement.lang = LANG
 
 const T = {
-  fr: { tag: 'QUIZ LIVE', q: 'QUESTION', say: '💬 Réponds dans le chat', gift: '🎁 Un cadeau = un indice', hint: 'INDICE', hintBy: 'offert par', hintAuto: '',
-    found: (n) => n ? `<b>${n}</b> ${n > 1 ? 'ONT TROUVÉ' : 'A TROUVÉ'}` : 'PERSONNE POUR L’INSTANT…', answer: 'LA RÉPONSE', none: 'Personne n’a trouvé 😮',
-    board: 'CLASSEMENT <em>DU LIVE</em>', first: '1ER !', thanks: (n) => `🎁 Merci ${n} !`, pts: 'pts',
-    cta1: 'Le quiz continue dans l’appli', cta2: 'Quiz, Tic Tac Toe, XOGuessr, coupe du jour… 100 % foot, gratuit', ios: 'Télécharger dans', android: 'Disponible sur', bio: 'LIEN EN BIO',
+  fr: { tags: { q: 'QUIZ LIVE', t: 'TOP 10 LIVE', c: 'CARRIÈRE LIVE' }, round: 'MANCHE', say: '💬 Réponds dans le chat', gift: '🎁 Un cadeau = un indice', hint: 'INDICE', hintBy: 'offert par',
+    found: (n) => n ? `<b>${n}</b> ${n > 1 ? 'ONT TROUVÉ' : 'A TROUVÉ'}` : 'PERSONNE POUR L’INSTANT…', tfound: (n, m) => `<b>${n}</b> / ${m} TROUVÉS · 💬 CITE-LES DANS LE CHAT`,
+    answer: 'LA RÉPONSE', none: 'Personne n’a trouvé 😮', career: 'Qui a fait cette carrière ?', stats: (g, b) => `${g ?? '?'} matchs · ${b ?? '?'} buts`,
+    board: 'CLASSEMENT <em>DU LIVE</em>', final: 'PODIUM <em>FINAL</em>', first: '1ER !', thanks: (n) => `🎁 Merci ${n} !`, pts: 'pts',
+    cta1: 'Le quiz continue dans l’appli', cta2: 'Quiz, Top 10, Carrière, coupe du jour… 100 % foot, gratuit', ios: 'Télécharger dans', android: 'Disponible sur', bio: 'LIEN EN BIO',
     noChat: 'Chat non connecté : lance TikFinity' },
-  en: { tag: 'LIVE QUIZ', q: 'QUESTION', say: '💬 Answer in the chat', gift: '🎁 A gift = a hint', hint: 'HINT', hintBy: 'from',
-    found: (n) => n ? `<b>${n}</b> GOT IT` : 'NOBODY YET…', answer: 'THE ANSWER', none: 'Nobody got it 😮',
-    board: 'LIVE <em>LEADERBOARD</em>', first: '1ST!', thanks: (n) => `🎁 Thanks ${n}!`, pts: 'pts',
-    cta1: 'The quiz goes on in the app', cta2: 'Quiz, Tic Tac Toe, XOGuessr, daily cup… all football, free', ios: 'Download on the', android: 'Get it on', bio: 'LINK IN BIO',
+  en: { tags: { q: 'LIVE QUIZ', t: 'LIVE TOP 10', c: 'LIVE CAREER' }, round: 'ROUND', say: '💬 Answer in the chat', gift: '🎁 A gift = a hint', hint: 'HINT', hintBy: 'from',
+    found: (n) => n ? `<b>${n}</b> GOT IT` : 'NOBODY YET…', tfound: (n, m) => `<b>${n}</b> / ${m} FOUND · 💬 NAME THEM IN THE CHAT`,
+    answer: 'THE ANSWER', none: 'Nobody got it 😮', career: 'Whose career is this?', stats: (g, b) => `${g ?? '?'} apps · ${b ?? '?'} goals`,
+    board: 'LIVE <em>LEADERBOARD</em>', final: 'FINAL <em>PODIUM</em>', first: '1ST!', thanks: (n) => `🎁 Thanks ${n}!`, pts: 'pts',
+    cta1: 'The quiz goes on in the app', cta2: 'Quiz, Top 10, Career, daily cup… all football, free', ios: 'Download on the', android: 'Get it on', bio: 'LINK IN BIO',
     noChat: 'Chat not connected: start TikFinity' },
-  es: { tag: 'QUIZ EN VIVO', q: 'PREGUNTA', say: '💬 Responde en el chat', gift: '🎁 Un regalo = una pista', hint: 'PISTA', hintBy: 'de',
-    found: (n) => n ? `<b>${n}</b> ${n > 1 ? 'ACERTARON' : 'ACERTÓ'}` : 'NADIE TODAVÍA…', answer: 'LA RESPUESTA', none: 'Nadie acertó 😮',
-    board: 'RANKING <em>DEL LIVE</em>', first: '¡1º!', thanks: (n) => `🎁 ¡Gracias ${n}!`, pts: 'pts',
-    cta1: 'El quiz sigue en la app', cta2: 'Quiz, Tic Tac Toe, XOGuessr, copa del día… todo fútbol, gratis', ios: 'Descárgalo en', android: 'Disponible en', bio: 'ENLACE EN LA BIO',
+  es: { tags: { q: 'QUIZ EN VIVO', t: 'TOP 10 EN VIVO', c: 'CARRERA EN VIVO' }, round: 'RONDA', say: '💬 Responde en el chat', gift: '🎁 Un regalo = una pista', hint: 'PISTA', hintBy: 'de',
+    found: (n) => n ? `<b>${n}</b> ${n > 1 ? 'ACERTARON' : 'ACERTÓ'}` : 'NADIE TODAVÍA…', tfound: (n, m) => `<b>${n}</b> / ${m} ENCONTRADOS · 💬 DILOS EN EL CHAT`,
+    answer: 'LA RESPUESTA', none: 'Nadie acertó 😮', career: '¿De quién es esta carrera?', stats: (g, b) => `${g ?? '?'} PJ · ${b ?? '?'} goles`,
+    board: 'RANKING <em>DEL LIVE</em>', final: 'PODIO <em>FINAL</em>', first: '¡1º!', thanks: (n) => `🎁 ¡Gracias ${n}!`, pts: 'pts',
+    cta1: 'El quiz sigue en la app', cta2: 'Quiz, Top 10, Carrera, copa del día… todo fútbol, gratis', ios: 'Descárgalo en', android: 'Disponible en', bio: 'ENLACE EN LA BIO',
     noChat: 'Chat no conectado: abre TikFinity' },
-  pt: { tag: 'QUIZ AO VIVO', q: 'PERGUNTA', say: '💬 Responda no chat', gift: '🎁 Um presente = uma dica', hint: 'DICA', hintBy: 'de',
-    found: (n) => n ? `<b>${n}</b> ${n > 1 ? 'ACERTARAM' : 'ACERTOU'}` : 'NINGUÉM AINDA…', answer: 'A RESPOSTA', none: 'Ninguém acertou 😮',
-    board: 'RANKING <em>DA LIVE</em>', first: '1º!', thanks: (n) => `🎁 Valeu ${n}!`, pts: 'pts',
-    cta1: 'O quiz continua no app', cta2: 'Quiz, Jogo da Velha, XOGuessr, copa do dia… só futebol, grátis', ios: 'Baixar na', android: 'Disponível no', bio: 'LINK NA BIO',
+  pt: { tags: { q: 'QUIZ AO VIVO', t: 'TOP 10 AO VIVO', c: 'CARREIRA AO VIVO' }, round: 'RODADA', say: '💬 Responda no chat', gift: '🎁 Um presente = uma dica', hint: 'DICA', hintBy: 'de',
+    found: (n) => n ? `<b>${n}</b> ${n > 1 ? 'ACERTARAM' : 'ACERTOU'}` : 'NINGUÉM AINDA…', tfound: (n, m) => `<b>${n}</b> / ${m} ENCONTRADOS · 💬 DIGA NO CHAT`,
+    answer: 'A RESPOSTA', none: 'Ninguém acertou 😮', career: 'De quem é esta carreira?', stats: (g, b) => `${g ?? '?'} jogos · ${b ?? '?'} gols`,
+    board: 'RANKING <em>DA LIVE</em>', final: 'PÓDIO <em>FINAL</em>', first: '1º!', thanks: (n) => `🎁 Valeu ${n}!`, pts: 'pts',
+    cta1: 'O quiz continua no app', cta2: 'Quiz, Top 10, Carreira, copa do dia… só futebol, grátis', ios: 'Baixar na', android: 'Disponível no', bio: 'LINK NA BIO',
     noChat: 'Chat desconectado: abra o TikFinity' },
 }[LANG]
 
 const $ = (id) => document.getElementById(id)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} } }
 
-$('tag').lastChild.textContent = T.tag
 $('say').textContent = T.say
 $('giftTip').textContent = T.gift
 $('hintLbl').textContent = T.hint
 $('ansKicker').textContent = T.answer
-$('boardTitle').innerHTML = T.board
 $('cta1').textContent = T.cta1; $('cta2').textContent = T.cta2; $('cta3').textContent = T.bio
 $('ctaIos').textContent = T.ios; $('ctaAndroid').textContent = T.android
 
 /* ---- réponses : mêmes règles que l'appli (GoalXOWeb/src/quiz/match.ts) ---- */
 const FOLD = { 'ß': 'ss', 'æ': 'ae', 'œ': 'oe', 'ø': 'o', 'đ': 'd', 'ł': 'l', 'ı': 'i', 'þ': 'th' }
-const normalize = (s) => s.toLowerCase().replace(/[ßæœøđłıþ]/g, (c) => FOLD[c])
+const normalize = (s) => String(s).toLowerCase().replace(/[ßæœøđłıþ]/g, (c) => FOLD[c])
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
 const ARTICLE = /^(le|la|les|l|de|du|des|d|un|une|au|aux|the|a|an|of|el|los|las|lo|del|al|o|os|as|do|da|dos|das|um|uma|ao)\s/
 function bare(s) { let prev, cur = s; do { prev = cur; cur = cur.replace(ARTICLE, '') } while (cur !== prev); return cur }
@@ -245,36 +297,70 @@ function isRight(typed, accepted) {
   }
   return false
 }
-// 50 points, plus jusqu'à 50 de plus selon la vitesse (comme l'appli) ; +50 pour le premier.
-const answerPoints = (ms) => Math.round(50 + 50 * Math.max(0, Math.min(1, 1 - ms / (SEC * 1000))))
-// Pas plus de 6 mots : sinon on pourrait lister dix noms d'un coup.
-const MAX_WORDS = 6
-
-/* ---- questions ---- */
-const ALL = (window.GOALXO_QUIZ || []).filter((q) => q.d >= LEVEL[0] && q.d <= LEVEL[1] && q.q[LANG] && q.r[LANG])
-const USED_KEY = 'goalxo-quiz-live-used'
-let used = new Set(JSON.parse(localStorage.getItem(USED_KEY) || '[]'))
-function nextQuestion() {
-  let pool = ALL.filter((q) => !used.has(q.i))
-  if (!pool.length) { used = new Set(); pool = ALL }
-  const q = pool[Math.floor(Math.random() * pool.length)]
-  used.add(q.i); localStorage.setItem(USED_KEY, JSON.stringify([...used]))
-  return q
+// Les noms acceptés pour un joueur, un club ou un pays (Top 10, Carrière).
+const CLUB_AKA = { 'paris saint germain': ['psg', 'paris'], 'olympique de marseille': ['om', 'marseille'], 'olympique lyonnais': ['ol', 'lyon'],
+  'manchester united': ['man u', 'man united', 'united'], 'manchester city': ['man city', 'city'], 'bayern munich': ['bayern'], 'fc bayern munich': ['bayern'],
+  'inter milan': ['inter'], 'internazionale': ['inter'], 'ac milan': ['milan'], 'milan': ['ac milan'], 'juventus': ['juve'], 'atletico madrid': ['atletico', 'atleti'],
+  'borussia dortmund': ['dortmund', 'bvb'], 'tottenham hotspur': ['tottenham', 'spurs'], 'real madrid': ['real'], 'barcelona': ['barca', 'barcelone'], 'fc barcelone': ['barca', 'barcelona'] }
+const CLUB_WORDS = /\b(fc|cf|ac|as|sc|afc|ssc|sl|fk|cd|rc|club|de futbol|football club)\b/g
+function aliases(names, kind) {
+  const out = new Set()
+  for (const raw of names) {
+    if (!raw) continue
+    const n = normalize(raw); out.add(n); out.add(bare(n))
+    if (kind === 'club') {
+      const s = n.replace(CLUB_WORDS, ' ').replace(/\s+/g, ' ').trim(); if (s.length >= 3) out.add(s)
+      for (const a of CLUB_AKA[n] || CLUB_AKA[s] || []) out.add(a)
+    } else if (kind !== 'country') {
+      const w = n.split(' ')
+      if (w.length > 1 && w[w.length - 1].length >= 4) out.add(w[w.length - 1])
+      if (w.length > 2) out.add(w.slice(-2).join(' '))
+    }
+  }
+  return [...out].filter(Boolean)
 }
-// L'indice : la première lettre de chaque mot, le reste en tirets (articles laissés de côté).
-function mask(answer) {
-  const words = answer.split(/\s+/)
-  const skip = /^(le|la|les|l'|de|du|des|the|el|los|las|o|os|a|as)$/i
-  return words.map((w, i) => (i < words.length - 1 && skip.test(w)) ? '' :
-    [...w].map((c, j) => j === 0 || !/[\p{L}\p{N}]/u.test(c) ? c.toUpperCase() : '_').join('\u2009')).filter(Boolean).join('\u2003\u2003')
+// 50 points, plus jusqu'à 50 de plus selon la vitesse (comme l'appli) ; +50 pour le premier.
+const speedPoints = (ms, secs) => Math.round(50 + 50 * Math.max(0, Math.min(1, 1 - ms / (secs * 1000))))
+const MAX_WORDS = 6   // au-delà, on pourrait lister dix noms d'un coup
+
+/* ---- les contenus ---- */
+const QUIZ = window.GOALXO_QUIZ || [], TOP = window.GOALXO_TOP10 || [], CAREER = window.GOALXO_CAREER || []
+const THEMES = (P.get('themes') || '').split('|').map(normalize).filter(Boolean)
+const quizPool = QUIZ.filter((q) => q.d >= LEVEL[0] && q.d <= LEVEL[1] && q.q[LANG] &&
+  (!THEMES.length || THEMES.some((t) => ` ${normalize(q.q[LANG] + ' ' + q.r[LANG])} `.includes(` ${t} `))))
+const topPool = TOP.filter((t) => TLEVELS.includes(t.level))
+const careerPool = CAREER.filter((p) => p.pop >= num('cpop', 0, 0, 500))
+if (P.get('reset')) { for (const k of ['scores', 'used-q', 'used-t', 'used-c']) try { localStorage.removeItem('goalxo-live-' + k) } catch {} }
+function pickFrom(pool, all, key, id, idOf) {
+  if (id) { const f = all.find((x) => String(idOf(x)) === id); if (f) return f }
+  const k = 'goalxo-live-used-' + key
+  let used = new Set(store.get(k, []))
+  let free = (pool.length ? pool : all).filter((x) => !used.has(String(idOf(x))))
+  if (!free.length) { used = new Set(); free = pool.length ? pool : all }
+  const x = free[Math.floor(Math.random() * free.length)]
+  used.add(String(idOf(x))); store.set(k, [...used])
+  return x
+}
+
+/* ---- le programme : la régie choisit les manches (prog), puis on tire au hasard selon le mélange (mix) ---- */
+const PROG = (P.get('prog') || '').split(',').filter(Boolean).map((tok) => { const [g, ...id] = tok.split(':'); return { g, id: id.join(':') || null } }).filter((r) => 'qtc'.includes(r.g))
+const MIX = (() => { const m = { q: 3, t: 1, c: 1 }; const s = P.get('mix'); if (s) { m.q = m.t = m.c = 0; for (const [, g, w] of s.matchAll(/([qtc])(\d+)/g)) m[g] = +w } return m })()
+let progAt = 0
+function nextRound() {
+  if (progAt < PROG.length) return PROG[progAt++]
+  const total = MIX.q + MIX.t + MIX.c || 1
+  let r = Math.random() * total
+  for (const g of 'qtc') { r -= MIX[g]; if (r < 0) return { g, id: null } }
+  return { g: 'q', id: null }
 }
 
 /* ---- scores du live (gardés si la page se recharge) ---- */
-const SCORE_KEY = 'goalxo-quiz-live-scores'
-if (P.get('reset')) { localStorage.removeItem(SCORE_KEY); localStorage.removeItem(USED_KEY); used = new Set() }
-const scores = new Map(JSON.parse(localStorage.getItem(SCORE_KEY) || '[]'))
-const saveScores = () => localStorage.setItem(SCORE_KEY, JSON.stringify([...scores]))
-
+const scores = new Map(store.get('goalxo-live-scores', []))
+function addScore(user, pts) {
+  const s = scores.get(user.id) || { name: user.name, pic: user.pic, pts: 0 }
+  s.name = user.name; s.pic = user.pic || s.pic; s.pts += pts
+  scores.set(user.id, s); store.set('goalxo-live-scores', [...scores])
+}
 function avatar(pic, name) {
   const a = el('div', 'av')
   if (typeof pic === 'string' && pic.startsWith('https://')) a.style.backgroundImage = `url("${pic.replace(/["\\]/g, '')}")`
@@ -294,79 +380,145 @@ function toast(text) {
   $('toast').textContent = text; $('toast').classList.add('on')
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 3000)
 }
-
-let round = null   // la question en cours
-let count = 0
-
-function openHint(by) {
-  if (!round || round.hint) return
-  round.hint = true
-  $('hint').className = 'hint open'
-  $('mask').textContent = mask(round.q.r[LANG])
-  $('hintBy').textContent = by ? `${T.hintBy} ${by}` : ''
-}
-
-function feedLine(cls, user, text, pts) {
+function feedLine(feed, cls, user, text, pts) {
   const line = el('div', `line ${cls}`)
   line.append(avatar(user.pic, user.name), el('span', 'who', user.name))
   if (text) line.append(el('span', 'what', text))
   if (pts) line.append(el('span', 'pts', pts))
-  const feed = $('feed')
   feed.append(line)
   while (feed.children.length > 4) feed.firstChild.remove()
   while (feed.children.length > 1 && feed.scrollHeight > feed.clientHeight + 1) feed.firstChild.remove()
 }
-
-function onChat(user, text) {
-  if (!round || round.over || !text) return
-  if (round.found.has(user.id)) return
-  if (normalize(text).split(' ').length > MAX_WORDS) return
-  if (isRight(text, round.q.a)) {
-    const first = round.found.size === 0
-    const pts = answerPoints(Date.now() - round.at) + (first ? 50 : 0)
-    round.found.set(user.id, { ...user, pts })
-    const s = scores.get(user.id) || { name: user.name, pic: user.pic, pts: 0, wins: 0 }
-    s.name = user.name; s.pic = user.pic || s.pic; s.pts += pts; s.wins++
-    scores.set(user.id, s); saveScores()
-    feedLine('right', user, first ? T.first : '✓', `+${pts}`)
-    $('found').innerHTML = T.found(round.found.size)
-  } else {
-    feedLine('wrong', user, text.slice(0, 40))
+// Compte à rebours sur une barre ; s'arrête plus tôt si stop() le dit.
+async function countdown(secs, fill, label, onTick, stop) {
+  fill.className = 'fill'; fill.style.transition = 'none'; fill.style.transform = 'scaleX(1)'
+  void fill.offsetWidth
+  fill.style.transition = `transform ${secs}s linear`; fill.style.transform = 'scaleX(0)'
+  for (let t = secs; t > 0; t--) {
+    label.textContent = t
+    if (t <= 5) fill.classList.add('low')
+    onTick?.(t)
+    for (let i = 0; i < 4; i++) { if (stop?.()) { fill.style.transition = 'none'; return } await sleep(250) }
   }
+  label.textContent = 0
+}
+const maskWord = (w) => [...w].map((c, j) => j === 0 || !/[\p{L}\p{N}]/u.test(c) ? c.toUpperCase() : '•').join('')
+const maskName = (s) => s.split(/\s+/).map(maskWord).join(' ')
+function mask(answer) {   // indice du quiz : première lettre de chaque mot
+  const words = answer.split(/\s+/)
+  const skip = /^(le|la|les|l'|de|du|des|the|el|los|las|o|os|a|as)$/i
+  return words.map((w, i) => (i < words.length - 1 && skip.test(w)) ? '' :
+    [...w].map((c, j) => j === 0 || !/[\p{L}\p{N}]/u.test(c) ? c.toUpperCase() : '_').join('\u2009')).filter(Boolean).join('\u2003\u2003')
 }
 
-function onGift(user) {
-  toast(T.thanks(user.name))
-  if (round && !round.over) openHint(user.name)
-}
+let round = null, count = 0
+const started = Date.now()
 
-async function playQuestion() {
-  const q = nextQuestion()
-  count++
-  round = { q, at: Date.now(), found: new Map(), hint: false, over: false }
-  $('qnum').textContent = `${T.q} ${count}`
-  // espaces insécables avant « ? ! : ; » et après « (typographie française), plus petit si la question est longue
+/* Quiz : une question, réponse libre dans le chat. */
+async function playQuiz(id) {
+  const q = pickFrom(quizPool, QUIZ, 'q', id, (x) => x.i)
+  const r = round = { at: Date.now(), found: new Map(), hint: false, over: false, answer: q.r[LANG] }
   const text = q.q[LANG].replace(/ ([?!:;»])/g, '\u00a0$1').replace(/« /g, '«\u00a0')
   $('question').textContent = text
   $('question').style.fontSize = text.length > 110 ? 'calc(44 * var(--u))' : text.length > 80 ? 'calc(48 * var(--u))' : ''
-  $('feed').replaceChildren()
-  $('found').innerHTML = T.found(0)
-  $('hint').className = 'hint locked'
-  $('mask').textContent = mask(q.r[LANG]).replace(/[^\s]/g, '•')
-  $('hintBy').textContent = ''
-  const fill = $('fill')
-  fill.className = 'fill'; fill.style.transition = 'none'; fill.style.transform = 'scaleX(1)'
-  show('sQuestion')
-  void fill.offsetWidth
-  fill.style.transition = `transform ${SEC}s linear`; fill.style.transform = 'scaleX(0)'
-  for (let t = SEC; t > 0; t--) {
-    $('secs').textContent = t
-    if (t <= 5) fill.classList.add('low')
-    if (t === Math.round(SEC * 0.4)) openHint(null)   // indice offert aux 40 % restants
-    await sleep(1000)
+  $('feed').replaceChildren(); $('found').innerHTML = T.found(0)
+  $('hint').className = 'hint locked'; $('mask').textContent = mask(q.r[LANG]).replace(/[^\s\u2009\u2003]/g, '•'); $('hintBy').textContent = ''
+  const openHint = (by) => {
+    if (r.hint) return; r.hint = true
+    $('hint').className = 'hint open'; $('mask').textContent = mask(q.r[LANG]); $('hintBy').textContent = by ? `${T.hintBy} ${by}` : ''
   }
-  $('secs').textContent = 0
-  round.over = true
+  r.onChat = (user, msg) => {
+    if (r.found.has(user.id)) return
+    if (isRight(msg, q.a)) {
+      const first = r.found.size === 0, pts = speedPoints(Date.now() - r.at, SEC) + (first ? 50 : 0)
+      r.found.set(user.id, { ...user, pts }); addScore(user, pts)
+      feedLine($('feed'), 'right', user, first ? T.first : '✓', `+${pts}`); $('found').innerHTML = T.found(r.found.size)
+    } else feedLine($('feed'), 'wrong', user, msg.slice(0, 40))
+  }
+  r.onGift = (user) => openHint(user.name)
+  r.demo = (t) => Math.random() < 0.08 + t * 0.35 ? q.r[LANG] : QUIZ[Math.floor(Math.random() * QUIZ.length)].r[LANG]
+  show('sQuestion')
+  await countdown(SEC, $('fill'), $('secs'), (t) => { if (t === Math.round(SEC * 0.4)) openHint(null) })
+  r.over = true
+  await playAnswer(q.r[LANG], [...r.found.values()])
+}
+
+/* Top 10 : les noms cachés, le chat les cite ; chaque nom trouvé rapporte. */
+async function playTop(id) {
+  const L = pickFrom(topPool, TOP, 't', id, (x) => x.id)
+  const unit = L.unit[LI] || L.unit[1] || ''
+  const ans = L.answers, label = (a) => (LANG !== 'en' && a.fr) || a.name
+  const acc = ans.map((a) => aliases([a.name, a.fr], L.kind))
+  const r = round = { at: Date.now(), found: new Map(), over: false, hints: 0 }
+  $('tTitle').textContent = L[LANG] || L.en
+  const grid = $('tGrid'); grid.replaceChildren(); grid.style.setProperty('--rows', Math.ceil(ans.length / 2))
+  const rowsEl = ans.map((a) => {
+    const row = el('div', 'trow hidden'), nm = el('div', 'nm')
+    nm.append(el('span', null, '• • •'))
+    row.append(el('span', 'rk bebas', a.rank), nm, el('span', 'vl bebas', `${a.value}`))
+    grid.append(row); return row
+  })
+  $('tFound').innerHTML = T.tfound(0, ans.length)
+  r.onChat = (user, msg) => {
+    for (let i = 0; i < ans.length; i++) {
+      if (r.found.has(i) || !isRight(msg, acc[i])) continue
+      const first = r.found.size === 0, pts = speedPoints(Date.now() - r.at, TSEC) + (first ? 50 : 0)
+      r.found.set(i, user); addScore(user, pts)
+      const row = rowsEl[i]; row.className = 'trow found'
+      row.children[1].replaceChildren(el('span', null, label(ans[i])), el('small', null, `${user.name} · +${pts}`))
+      $('tFound').innerHTML = T.tfound(r.found.size, ans.length)
+      return
+    }
+  }
+  r.onGift = () => {   // un cadeau : la première lettre du prochain nom encore caché
+    const i = ans.findIndex((_, k) => !r.found.has(k) && !rowsEl[k].dataset.hint)
+    if (i < 0) return
+    rowsEl[i].dataset.hint = 1; rowsEl[i].children[1].firstChild.textContent = maskName(label(ans[i]))
+  }
+  r.demo = (t) => { const free = ans.filter((_, k) => !r.found.has(k)); return free.length && Math.random() < 0.25 + t * 0.3 ? free[Math.floor(Math.random() * free.length)].name.split(' ').pop() : CAREER[Math.floor(Math.random() * CAREER.length)].n }
+  show('sTop')
+  await countdown(TSEC, $('tFill'), $('tSecs'), null, () => r.found.size === ans.length)
+  r.over = true
+  rowsEl.forEach((row, i) => { if (!r.found.has(i)) { row.className = 'trow missed'; row.children[1].replaceChildren(el('span', null, label(ans[i]))) } })
+  await sleep(6000)
+}
+
+/* Carrière : les clubs se dévoilent un par un, le chat donne le joueur. */
+async function playCareer(id) {
+  const p = pickFrom(careerPool, CAREER, 'c', id, (x) => x.q)
+  const acc = aliases([p.n], 'player')
+  const r = round = { at: Date.now(), found: new Map(), over: false, shown: 0 }
+  $('cTitle').textContent = T.career
+  const rows = $('cRows'); rows.replaceChildren(); $('cFeed').replaceChildren(); $('cFound').innerHTML = T.found(0)
+  const club = (s) => LANG === 'fr' ? s[2] : s[1]
+  const big = p.c.length > 7
+  const rowsEl = p.c.map((s) => {
+    const row = el('div', 'crow masked')
+    if (big) { row.style.fontSize = 'calc(25 * var(--u))'; row.style.paddingBlock = 'calc(3 * var(--u))' }
+    row.append(el('span', 'yr bebas', s[0]), el('span', 'cl', maskName(club(s))), el('span', 'st', T.stats(s[3], s[4])))
+    rows.append(row); return row
+  })
+  const reveal = () => {
+    if (r.shown >= rowsEl.length) return
+    const row = rowsEl[r.shown]; row.className = 'crow shown new'; row.children[1].textContent = club(p.c[r.shown]); r.shown++
+  }
+  r.onChat = (user, msg) => {
+    if (r.found.has(user.id)) return
+    if (isRight(msg, acc)) {
+      const first = r.found.size === 0, pts = speedPoints(Date.now() - r.at, CSEC) + (first ? 50 : 0)
+      r.found.set(user.id, { ...user, pts }); addScore(user, pts)
+      feedLine($('cFeed'), 'right', user, first ? T.first : '✓', `+${pts}`); $('cFound').innerHTML = T.found(r.found.size)
+    } else feedLine($('cFeed'), 'wrong', user, msg.slice(0, 30))
+  }
+  r.onGift = reveal
+  r.demo = (t) => Math.random() < 0.05 + t * 0.4 ? p.n.split(' ').pop() : CAREER[Math.floor(Math.random() * CAREER.length)].n
+  show('sCareer')
+  const step = Math.max(2, Math.floor(CSEC / (rowsEl.length + 1)))
+  await countdown(CSEC, $('cFill'), $('cSecs'), (t) => { const gone = CSEC - t; if (gone > 0 && gone % step === 0) reveal() })
+  r.over = true
+  while (r.shown < rowsEl.length) reveal()
+  await sleep(1500)
+  await playAnswer(p.n, [...r.found.values()])
 }
 
 function rows(container, list, valueOf) {
@@ -378,42 +530,56 @@ function rows(container, list, valueOf) {
     container.append(r)
   })
 }
-
-async function playAnswer() {
-  $('answer').textContent = round.q.r[LANG]
-  const finders = [...round.found.values()].slice(0, 5)
-  if (finders.length) rows($('finders'), finders, (p) => `+${p.pts}`)
+async function playAnswer(answer, finders) {
+  $('answer').textContent = answer
+  if (finders.length) rows($('finders'), finders.slice(0, 5), (p) => `+${p.pts}`)
   else $('finders').replaceChildren(el('div', 'none', T.none))
   show('sAnswer')
   await sleep(6000)
 }
-
-async function playBoard() {
+async function playBoard(final) {
   const top = [...scores.values()].sort((a, b) => b.pts - a.pts).slice(0, 5)
   if (!top.length) return
+  $('boardTitle').innerHTML = final ? T.final : T.board
   rows($('board'), top, (p) => `${p.pts} ${T.pts}`)
   show('sBoard')
-  await sleep(8000)
+  await sleep(final ? 12000 : 8000)
 }
 
 async function loop() {
   await document.fonts.ready
   for (;;) {
-    await playQuestion()
-    await playAnswer()
-    if (count % BOARD_EVERY === 0) {
-      await playBoard()
-      show('sCta'); await sleep(6000)
-    }
+    if (DUR && Date.now() - started >= DUR * 60000) break
+    const next = nextRound()
+    count++
+    $('tag').lastChild.textContent = T.tags[next.g]
+    $('qnum').textContent = `${T.round} ${count}`
+    if (next.g === 't') await playTop(next.id)
+    else if (next.g === 'c') await playCareer(next.id)
+    else await playQuiz(next.id)
+    round = null
+    if (count % BOARD_EVERY === 0) { await playBoard(false); show('sCta'); await sleep(6000) }
   }
+  // fin du live : podium final et appel à l'appli, en boucle
+  $('tag').lastChild.textContent = 'GOALXO LIVE'; $('qnum').textContent = ''
+  for (;;) { await playBoard(true); show('sCta'); await sleep(10000) }
 }
 
 /* ---- le chat : WebSocket de TikFinity (événements TikTok LIVE relayés) ---- */
 function userOf(d) {
   const id = String(d.uniqueId || d.userId || d.user?.uniqueId || d.nickname || '')
-  const name = String(d.nickname || d.user?.nickname || d.uniqueId || '?').slice(0, 30)
+  const name = String(d.nickname || d.user?.nickname || d.uniqueId || d.user?.uniqueId || '?').slice(0, 30)
   const pic = d.profilePictureUrl || d.user?.profilePictureUrl || ''
   return { id, name, pic }
+}
+function onChat(user, text) {
+  if (!round || round.over || !text || !user.id) return
+  if (normalize(text).split(' ').length > MAX_WORDS) return
+  round.onChat(user, text)
+}
+function onGift(user) {
+  toast(T.thanks(user.name))
+  if (round && !round.over) round.onGift(user)
 }
 let connected = false
 function connect() {
@@ -426,10 +592,10 @@ function connect() {
     let msg; try { msg = JSON.parse(m.data) } catch { return }
     const ev = msg.event || msg.type, d = msg.data || msg
     if (!d || typeof d !== 'object') return
-    if (ev === 'chat') { const u = userOf(d); if (u.id) onChat(u, String(d.comment || '')) }
+    if (ev === 'chat') onChat(userOf(d), String(d.comment || ''))
     else if (ev === 'gift') {
       if (d.giftType === 1 && !d.repeatEnd) return   // cadeau en série : on attend la fin
-      const u = userOf(d); if (u.id) onGift(u)
+      onGift(userOf(d))
     }
   }
 }
@@ -443,16 +609,16 @@ if (DEMO) {
   const NAMES = ['hugo_10', 'ines.foot', 'samir_om', 'lea.psg', 'tom_ol', 'nico.asse', 'yanis_rcl', 'manon_9', 'karim.b', 'jules_fcn', 'sofia.lyon', 'max_losc']
   const pick = (a) => a[Math.floor(Math.random() * a.length)]
   setInterval(() => {
-    if (!round || round.over) return
-    const name = pick(NAMES), u = { id: name, name, pic: '' }
-    const elapsed = (Date.now() - round.at) / 1000
-    const right = Math.random() < 0.08 + elapsed / SEC * 0.35
-    onChat(u, right ? round.q.r[LANG] : pick(ALL).r[LANG])
+    if (!round || round.over || !round.demo) return
+    const name = pick(NAMES)
+    const t = Math.min(1, (Date.now() - round.at) / 1000 / 30)
+    onChat({ id: name, name, pic: '' }, round.demo(t))
   }, 700)
   setInterval(() => { if (round && !round.over && Math.random() < 0.5) onGift({ id: 'g', name: pick(NAMES), pic: '' }) }, 9000)
 }
 
 loop()
 </script>
+
 </body>
 </html>
