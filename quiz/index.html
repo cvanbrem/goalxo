@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>GoalXO · Quiz Live</title>
+<!--
+  Quiz GoalXO pour TikTok LIVE (source « Lien » de LIVE Studio, fond transparent).
+  Les viewers répondent dans le chat ; les réponses sont validées comme dans l'appli (src/quiz/match.ts).
+  Le chat arrive par le WebSocket de TikFinity (gratuit, à lancer à côté et connecter à ton compte TikTok).
+
+  Options dans l'URL :
+    ?lang=fr|en|es|pt      langue des questions (fr)
+    &sec=20                secondes par question (8 à 60)
+    &level=easy|medium|hard   (medium = questions faciles à moyennes)
+    &board=5               classement toutes les N questions
+    &pos=top|center|bottom   où poser la carte (center)
+    &ws=ws://localhost:21213/   autre source de chat (TikFinity par défaut)
+    &reset=1               remet le classement à zéro
+    &demo=1                fond sombre + faux chat, pour tester sans être en live
+-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@600;700;800;900&display=block">
+<style>
+:root { --lime:#c8ff3d; --ink:#0a0c0f; --paper:#f4f5f1; --dim:rgba(244,245,241,.6); --red:#ff4d6d;
+  --u:min(calc(100vw / 1000), calc(100vh / 1060)); }
+* { box-sizing:border-box; margin:0; padding:0; }
+html, body { width:100%; height:100%; overflow:hidden; background:transparent; }
+body { font-family:Inter,system-ui,sans-serif; color:var(--paper); }
+body.demo { background:#2a3140 linear-gradient(160deg,#39465c,#14181f); }
+.stage { position:fixed; inset:0; display:flex; justify-content:center; align-items:center; padding:calc(30 * var(--u)); }
+.stage.top { align-items:flex-start; } .stage.bottom { align-items:flex-end; }
+.bebas { font-family:'Bebas Neue',Impact,sans-serif; font-weight:400; }
+
+.card { position:relative; width:calc(940 * var(--u)); height:calc(1000 * var(--u)); background:var(--ink);
+  border-radius:calc(40 * var(--u)); border:calc(5 * var(--u)) solid var(--lime); overflow:hidden;
+  box-shadow:0 calc(20 * var(--u)) calc(60 * var(--u)) rgba(0,0,0,.5); display:flex; flex-direction:column; }
+.top-bar { display:flex; align-items:center; padding:calc(30 * var(--u)) calc(40 * var(--u)) 0; }
+.logo { font-size:calc(52 * var(--u)); line-height:1; display:flex; align-items:center; letter-spacing:.02em; }
+.logo b { font-weight:400; background:var(--lime); color:var(--ink); padding:calc(3 * var(--u)) calc(8 * var(--u)) 0; margin-left:calc(6 * var(--u)); }
+.tag { margin-left:calc(20 * var(--u)); font-weight:900; font-size:calc(22 * var(--u)); letter-spacing:.2em; color:var(--lime);
+  display:flex; align-items:center; gap:calc(10 * var(--u)); }
+.tag i { width:calc(14 * var(--u)); height:calc(14 * var(--u)); border-radius:50%; background:var(--red); animation:blink 1s infinite alternate; }
+@keyframes blink { to { opacity:.25; } }
+.qnum { margin-left:auto; font-size:calc(40 * var(--u)); color:var(--dim); letter-spacing:.04em; }
+
+.screen { position:absolute; inset:calc(110 * var(--u)) 0 0; padding:0 calc(40 * var(--u)) calc(36 * var(--u));
+  display:flex; flex-direction:column; opacity:0; visibility:hidden; }
+.screen.on { visibility:visible; animation:in .55s cubic-bezier(.2,1.3,.4,1) forwards; }
+@keyframes in { from { opacity:0; transform:translateY(calc(40 * var(--u))) scale(.97); } to { opacity:1; transform:none; } }
+
+/* question */
+.question { font-weight:800; font-size:calc(54 * var(--u)); line-height:1.12; letter-spacing:-.02em; margin-top:calc(26 * var(--u));
+  min-height:calc(250 * var(--u)); display:flex; align-items:center; }
+.timer { display:flex; align-items:center; gap:calc(20 * var(--u)); margin-top:calc(16 * var(--u)); }
+.track { flex:1; height:calc(18 * var(--u)); border-radius:99px; background:rgba(255,255,255,.1); overflow:hidden; }
+.fill { height:100%; width:100%; background:var(--lime); border-radius:99px; transform-origin:left; }
+.fill.low { background:var(--red); }
+.secs { width:calc(90 * var(--u)); text-align:right; font-size:calc(64 * var(--u)); line-height:1; }
+.ask { margin-top:calc(22 * var(--u)); display:flex; align-items:center; justify-content:space-between; gap:calc(20 * var(--u)); }
+.ask .say { font-weight:900; font-size:calc(30 * var(--u)); background:var(--lime); color:var(--ink);
+  padding:calc(10 * var(--u)) calc(22 * var(--u)); border-radius:calc(14 * var(--u)); }
+.ask .gift { font-weight:700; font-size:calc(24 * var(--u)); color:var(--dim); text-align:right; }
+.hint { margin-top:calc(22 * var(--u)); height:calc(84 * var(--u)); display:flex; align-items:center; gap:calc(18 * var(--u));
+  border:calc(3 * var(--u)) dashed rgba(200,255,61,.35); border-radius:calc(18 * var(--u)); padding:0 calc(22 * var(--u)); }
+.hint .lbl { font-weight:900; font-size:calc(20 * var(--u)); letter-spacing:.16em; color:var(--lime); white-space:nowrap; }
+.hint .mask { font-size:calc(50 * var(--u)); letter-spacing:.12em; line-height:1; padding-top:calc(4 * var(--u)); white-space:nowrap; overflow:hidden; flex:1; }
+.hint .by { font-weight:700; font-size:calc(20 * var(--u)); color:var(--dim); white-space:nowrap; max-width:calc(260 * var(--u)); overflow:hidden; text-overflow:ellipsis; }
+.hint.locked .mask { color:rgba(244,245,241,.25); }
+.hint.open { border-style:solid; border-color:var(--lime); animation:flash .6s; }
+@keyframes flash { 0% { background:rgba(200,255,61,.45); } 100% { background:transparent; } }
+.feed { margin-top:calc(22 * var(--u)); flex:1; display:flex; flex-direction:column; justify-content:flex-end; gap:calc(10 * var(--u)); overflow:hidden; }
+.line { display:flex; align-items:center; gap:calc(14 * var(--u)); font-size:calc(28 * var(--u)); font-weight:700; animation:line .3s ease-out; white-space:nowrap; }
+@keyframes line { from { opacity:0; transform:translateX(calc(-30 * var(--u))); } }
+.line .who { max-width:calc(320 * var(--u)); overflow:hidden; text-overflow:ellipsis; }
+.line .what { color:var(--dim); overflow:hidden; text-overflow:ellipsis; }
+.line.wrong { opacity:.75; } .line.wrong .what { text-decoration:line-through; text-decoration-color:var(--red); }
+.line.right { color:var(--ink); background:var(--lime); border-radius:calc(14 * var(--u)); padding:calc(8 * var(--u)) calc(14 * var(--u)); }
+.line.right .what { color:var(--ink); }
+.line.right .pts { margin-left:auto; font-weight:900; }
+.found { margin-top:calc(14 * var(--u)); font-weight:800; font-size:calc(24 * var(--u)); color:var(--dim); letter-spacing:.06em; }
+.found b { color:var(--lime); }
+
+.av { flex:none; width:calc(46 * var(--u)); height:calc(46 * var(--u)); border-radius:50%; background:#2b313b center/cover;
+  display:grid; place-items:center; font-weight:900; font-size:calc(22 * var(--u)); color:var(--paper); overflow:hidden; }
+.line.right .av { background-color:var(--ink); }
+
+/* réponse */
+.kicker { font-weight:900; font-size:calc(24 * var(--u)); letter-spacing:.22em; color:var(--dim); margin-top:calc(30 * var(--u)); }
+.answer { font-size:calc(120 * var(--u)); line-height:.95; color:var(--lime); margin-top:calc(10 * var(--u)); }
+.rows { margin-top:calc(30 * var(--u)); display:flex; flex-direction:column; gap:calc(14 * var(--u)); }
+.row { display:flex; align-items:center; gap:calc(18 * var(--u)); background:rgba(255,255,255,.06); border-radius:calc(18 * var(--u));
+  padding:calc(12 * var(--u)) calc(20 * var(--u)); font-weight:800; font-size:calc(32 * var(--u)); opacity:0; animation:row .4s ease-out forwards; }
+@keyframes row { from { opacity:0; transform:translateY(calc(20 * var(--u))); } to { opacity:1; transform:none; } }
+.row .rk { width:calc(56 * var(--u)); font-size:calc(48 * var(--u)); line-height:1; color:var(--dim); padding-top:calc(4 * var(--u)); }
+.row .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.row .pt { font-weight:900; color:var(--lime); }
+.row.gold { background:var(--lime); color:var(--ink); } .row.gold .rk, .row.gold .pt { color:var(--ink); }
+.row .av { width:calc(58 * var(--u)); height:calc(58 * var(--u)); }
+.none { margin-top:calc(40 * var(--u)); font-weight:800; font-size:calc(38 * var(--u)); color:var(--dim); }
+
+/* classement */
+.title { font-size:calc(110 * var(--u)); line-height:.9; margin-top:calc(20 * var(--u)); }
+.title em { font-style:normal; color:var(--lime); }
+
+/* appel à l'action */
+.cta { align-items:center; justify-content:center; text-align:center; background:var(--lime); color:var(--ink); inset:0; }
+.cta .big { font-size:calc(200 * var(--u)); line-height:.85; display:flex; align-items:center; }
+.cta .big b { font-weight:400; background:var(--ink); color:var(--lime); padding:calc(12 * var(--u)) calc(22 * var(--u)) 0; margin-left:calc(14 * var(--u)); }
+.cta .l1 { font-weight:900; font-size:calc(52 * var(--u)); letter-spacing:-.02em; margin-top:calc(40 * var(--u)); }
+.cta .l2 { text-wrap:balance; max-width:calc(760 * var(--u)); font-weight:700; font-size:calc(32 * var(--u)); margin-top:calc(14 * var(--u)); opacity:.75; }
+.cta .stores { display:flex; gap:calc(18 * var(--u)); margin-top:calc(50 * var(--u)); }
+.cta .store { background:var(--ink); color:var(--paper); border-radius:calc(20 * var(--u)); padding:calc(16 * var(--u)) calc(30 * var(--u));
+  font-weight:800; font-size:calc(30 * var(--u)); display:flex; align-items:center; gap:calc(12 * var(--u)); }
+.cta .store small { display:block; font-weight:600; font-size:calc(18 * var(--u)); opacity:.7; text-align:left; }
+.cta .bio { margin-top:calc(40 * var(--u)); font-size:calc(64 * var(--u)); letter-spacing:.04em; animation:pulse 1s infinite alternate; }
+@keyframes pulse { to { transform:scale(1.06); } }
+
+.toast { position:absolute; left:50%; bottom:calc(30 * var(--u)); transform:translate(-50%, calc(140 * var(--u)));
+  background:var(--paper); color:var(--ink); font-weight:900; font-size:calc(28 * var(--u)); padding:calc(14 * var(--u)) calc(26 * var(--u));
+  border-radius:99px; white-space:nowrap; max-width:calc(860 * var(--u)); overflow:hidden; text-overflow:ellipsis; transition:transform .45s cubic-bezier(.2,1.4,.4,1); z-index:5; }
+.toast.on { transform:translate(-50%, 0); }
+.status { position:absolute; right:calc(24 * var(--u)); bottom:calc(18 * var(--u)); font-weight:700; font-size:calc(18 * var(--u)); color:var(--red); display:none; z-index:6; }
+.status.on { display:block; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="card">
+    <div class="top-bar" id="topBar">
+      <div class="logo bebas">GOAL<b>XO</b></div>
+      <div class="tag" id="tag"><i></i><span></span></div>
+      <div class="qnum bebas" id="qnum"></div>
+    </div>
+
+    <div class="screen" id="sQuestion">
+      <div class="question" id="question"></div>
+      <div class="timer"><div class="track"><div class="fill" id="fill"></div></div><div class="secs bebas" id="secs"></div></div>
+      <div class="ask"><div class="say" id="say"></div><div class="gift" id="giftTip"></div></div>
+      <div class="hint locked" id="hint"><span class="lbl" id="hintLbl"></span><span class="mask bebas" id="mask"></span><span class="by" id="hintBy"></span></div>
+      <div class="feed" id="feed"></div>
+      <div class="found" id="found"></div>
+    </div>
+
+    <div class="screen" id="sAnswer">
+      <div class="kicker" id="ansKicker"></div>
+      <div class="answer bebas" id="answer"></div>
+      <div class="rows" id="finders"></div>
+    </div>
+
+    <div class="screen" id="sBoard">
+      <div class="title bebas" id="boardTitle"></div>
+      <div class="rows" id="board"></div>
+    </div>
+
+    <div class="screen cta" id="sCta">
+      <div class="big bebas">GOAL<b>XO</b></div>
+      <div class="l1" id="cta1"></div>
+      <div class="l2" id="cta2"></div>
+      <div class="stores">
+        <div class="store"><svg viewBox="0 0 24 24" style="width:1.3em;height:1.3em;fill:currentColor"><path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-2.99-.79-1.54.02-2.96.9-3.75 2.27-1.6 2.78-.41 6.89 1.15 9.14.76 1.1 1.67 2.34 2.86 2.3 1.150-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.76-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.39-.92-2.4-3.66zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.01.61-2.66 1.37-.58.67-1.1 1.76-.96 2.8 1.01.08 2.05-.52 2.68-1.28z"/></svg><span><small id="ctaIos"></small>App Store</span></div>
+        <div class="store"><svg viewBox="0 0 24 24" style="width:1.1em;height:1.1em;fill:currentColor"><path d="M5 3.2v17.6c0 .8.9 1.3 1.6.9l14.6-8.8c.7-.4.7-1.4 0-1.8L6.6 2.3C5.9 1.9 5 2.4 5 3.2z"/></svg><span><small id="ctaAndroid"></small>Google Play</span></div>
+      </div>
+      <div class="bio bebas" id="cta3"></div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+    <div class="status" id="status"></div>
+  </div>
+</div>
+<script src="questions.js"></script>
+<script>
+const P = new URLSearchParams(location.search)
+const LANG = ['fr', 'en', 'es', 'pt'].includes(P.get('lang')) ? P.get('lang') : 'fr'
+const SEC = Math.min(60, Math.max(8, Number(P.get('sec')) || 20))
+const LEVEL = { easy: [1, 30], medium: [1, 55], hard: [40, 100] }[P.get('level')] || [1, 55]
+const BOARD_EVERY = Math.max(2, Number(P.get('board')) || 5)
+const WS_URL = P.get('ws') || 'ws://localhost:21213/'
+const DEMO = !!P.get('demo')
+if (DEMO) document.body.classList.add('demo')
+const pos = P.get('pos'); if (pos === 'top' || pos === 'bottom') document.getElementById('stage').classList.add(pos)
+document.documentElement.lang = LANG
+
+const T = {
+  fr: { tag: 'QUIZ LIVE', q: 'QUESTION', say: '💬 Réponds dans le chat', gift: '🎁 Un cadeau = un indice', hint: 'INDICE', hintBy: 'offert par', hintAuto: '',
+    found: (n) => n ? `<b>${n}</b> ${n > 1 ? 'ONT TROUVÉ' : 'A TROUVÉ'}` : 'PERSONNE POUR L’INSTANT…', answer: 'LA RÉPONSE', none: 'Personne n’a trouvé 😮',
+    board: 'CLASSEMENT <em>DU LIVE</em>', first: '1ER !', thanks: (n) => `🎁 Merci ${n} !`, pts: 'pts',
+    cta1: 'Le quiz continue dans l’appli', cta2: 'Quiz, Tic Tac Toe, XOGuessr, coupe du jour… 100 % foot, gratuit', ios: 'Télécharger dans', android: 'Disponible sur', bio: 'LIEN EN BIO',
+    noChat: 'Chat non connecté : lance TikFinity' },
+  en: { tag: 'LIVE QUIZ', q: 'QUESTION', say: '💬 Answer in the chat', gift: '🎁 A gift = a hint', hint: 'HINT', hintBy: 'from',
+    found: (n) => n ? `<b>${n}</b> GOT IT` : 'NOBODY YET…', answer: 'THE ANSWER', none: 'Nobody got it 😮',
+    board: 'LIVE <em>LEADERBOARD</em>', first: '1ST!', thanks: (n) => `🎁 Thanks ${n}!`, pts: 'pts',
+    cta1: 'The quiz goes on in the app', cta2: 'Quiz, Tic Tac Toe, XOGuessr, daily cup… all football, free', ios: 'Download on the', android: 'Get it on', bio: 'LINK IN BIO',
+    noChat: 'Chat not connected: start TikFinity' },
+  es: { tag: 'QUIZ EN VIVO', q: 'PREGUNTA', say: '💬 Responde en el chat', gift: '🎁 Un regalo = una pista', hint: 'PISTA', hintBy: 'de',
+    found: (n) => n ? `<b>${n}</b> ${n > 1 ? 'ACERTARON' : 'ACERTÓ'}` : 'NADIE TODAVÍA…', answer: 'LA RESPUESTA', none: 'Nadie acertó 😮',
+    board: 'RANKING <em>DEL LIVE</em>', first: '¡1º!', thanks: (n) => `🎁 ¡Gracias ${n}!`, pts: 'pts',
+    cta1: 'El quiz sigue en la app', cta2: 'Quiz, Tic Tac Toe, XOGuessr, copa del día… todo fútbol, gratis', ios: 'Descárgalo en', android: 'Disponible en', bio: 'ENLACE EN LA BIO',
+    noChat: 'Chat no conectado: abre TikFinity' },
+  pt: { tag: 'QUIZ AO VIVO', q: 'PERGUNTA', say: '💬 Responda no chat', gift: '🎁 Um presente = uma dica', hint: 'DICA', hintBy: 'de',
+    found: (n) => n ? `<b>${n}</b> ${n > 1 ? 'ACERTARAM' : 'ACERTOU'}` : 'NINGUÉM AINDA…', answer: 'A RESPOSTA', none: 'Ninguém acertou 😮',
+    board: 'RANKING <em>DA LIVE</em>', first: '1º!', thanks: (n) => `🎁 Valeu ${n}!`, pts: 'pts',
+    cta1: 'O quiz continua no app', cta2: 'Quiz, Jogo da Velha, XOGuessr, copa do dia… só futebol, grátis', ios: 'Baixar na', android: 'Disponível no', bio: 'LINK NA BIO',
+    noChat: 'Chat desconectado: abra o TikFinity' },
+}[LANG]
+
+const $ = (id) => document.getElementById(id)
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
+
+$('tag').lastChild.textContent = T.tag
+$('say').textContent = T.say
+$('giftTip').textContent = T.gift
+$('hintLbl').textContent = T.hint
+$('ansKicker').textContent = T.answer
+$('boardTitle').innerHTML = T.board
+$('cta1').textContent = T.cta1; $('cta2').textContent = T.cta2; $('cta3').textContent = T.bio
+$('ctaIos').textContent = T.ios; $('ctaAndroid').textContent = T.android
+
+/* ---- réponses : mêmes règles que l'appli (GoalXOWeb/src/quiz/match.ts) ---- */
+const FOLD = { 'ß': 'ss', 'æ': 'ae', 'œ': 'oe', 'ø': 'o', 'đ': 'd', 'ł': 'l', 'ı': 'i', 'þ': 'th' }
+const normalize = (s) => s.toLowerCase().replace(/[ßæœøđłıþ]/g, (c) => FOLD[c])
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
+const ARTICLE = /^(le|la|les|l|de|du|des|d|un|une|au|aux|the|a|an|of|el|los|las|lo|del|al|o|os|as|do|da|dos|das|um|uma|ao)\s/
+function bare(s) { let prev, cur = s; do { prev = cur; cur = cur.replace(ARTICLE, '') } while (cur !== prev); return cur }
+function distance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 99
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    row = next
+  }
+  return row[b.length]
+}
+function isRight(typed, accepted) {
+  const g = normalize(typed)
+  if (!g) return false
+  const gBare = bare(g), padded = ` ${g} `
+  for (const a of accepted) {
+    if (!a) continue
+    if (g === a || gBare === a) return true
+    if (a.length >= 2 && padded.includes(` ${a} `)) return true
+    if (!/^\d+$/.test(a) && a.length >= 5 && distance(gBare, a) <= (a.length >= 8 ? 2 : 1)) return true
+  }
+  return false
+}
+// 50 points, plus jusqu'à 50 de plus selon la vitesse (comme l'appli) ; +50 pour le premier.
+const answerPoints = (ms) => Math.round(50 + 50 * Math.max(0, Math.min(1, 1 - ms / (SEC * 1000))))
+// Pas plus de 6 mots : sinon on pourrait lister dix noms d'un coup.
+const MAX_WORDS = 6
+
+/* ---- questions ---- */
+const ALL = (window.GOALXO_QUIZ || []).filter((q) => q.d >= LEVEL[0] && q.d <= LEVEL[1] && q.q[LANG] && q.r[LANG])
+const USED_KEY = 'goalxo-quiz-live-used'
+let used = new Set(JSON.parse(localStorage.getItem(USED_KEY) || '[]'))
+function nextQuestion() {
+  let pool = ALL.filter((q) => !used.has(q.i))
+  if (!pool.length) { used = new Set(); pool = ALL }
+  const q = pool[Math.floor(Math.random() * pool.length)]
+  used.add(q.i); localStorage.setItem(USED_KEY, JSON.stringify([...used]))
+  return q
+}
+// L'indice : la première lettre de chaque mot, le reste en tirets (articles laissés de côté).
+function mask(answer) {
+  const words = answer.split(/\s+/)
+  const skip = /^(le|la|les|l'|de|du|des|the|el|los|las|o|os|a|as)$/i
+  return words.map((w, i) => (i < words.length - 1 && skip.test(w)) ? '' :
+    [...w].map((c, j) => j === 0 || !/[\p{L}\p{N}]/u.test(c) ? c.toUpperCase() : '_').join('\u2009')).filter(Boolean).join('\u2003\u2003')
+}
+
+/* ---- scores du live (gardés si la page se recharge) ---- */
+const SCORE_KEY = 'goalxo-quiz-live-scores'
+if (P.get('reset')) { localStorage.removeItem(SCORE_KEY); localStorage.removeItem(USED_KEY); used = new Set() }
+const scores = new Map(JSON.parse(localStorage.getItem(SCORE_KEY) || '[]'))
+const saveScores = () => localStorage.setItem(SCORE_KEY, JSON.stringify([...scores]))
+
+function avatar(pic, name) {
+  const a = el('div', 'av')
+  if (typeof pic === 'string' && pic.startsWith('https://')) a.style.backgroundImage = `url("${pic.replace(/["\\]/g, '')}")`
+  else a.textContent = (name || '?').trim().charAt(0).toUpperCase()
+  return a
+}
+
+/* ---- écrans ---- */
+function show(id) {
+  for (const s of document.querySelectorAll('.screen')) s.classList.remove('on')
+  void $(id).offsetWidth
+  $(id).classList.add('on')
+  $('topBar').style.visibility = id === 'sCta' ? 'hidden' : 'visible'
+}
+let toastTimer
+function toast(text) {
+  $('toast').textContent = text; $('toast').classList.add('on')
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 3000)
+}
+
+let round = null   // la question en cours
+let count = 0
+
+function openHint(by) {
+  if (!round || round.hint) return
+  round.hint = true
+  $('hint').className = 'hint open'
+  $('mask').textContent = mask(round.q.r[LANG])
+  $('hintBy').textContent = by ? `${T.hintBy} ${by}` : ''
+}
+
+function feedLine(cls, user, text, pts) {
+  const line = el('div', `line ${cls}`)
+  line.append(avatar(user.pic, user.name), el('span', 'who', user.name))
+  if (text) line.append(el('span', 'what', text))
+  if (pts) line.append(el('span', 'pts', pts))
+  const feed = $('feed')
+  feed.append(line)
+  while (feed.children.length > 4) feed.firstChild.remove()
+}
+
+function onChat(user, text) {
+  if (!round || round.over || !text) return
+  if (round.found.has(user.id)) return
+  if (normalize(text).split(' ').length > MAX_WORDS) return
+  if (isRight(text, round.q.a)) {
+    const first = round.found.size === 0
+    const pts = answerPoints(Date.now() - round.at) + (first ? 50 : 0)
+    round.found.set(user.id, { ...user, pts })
+    const s = scores.get(user.id) || { name: user.name, pic: user.pic, pts: 0, wins: 0 }
+    s.name = user.name; s.pic = user.pic || s.pic; s.pts += pts; s.wins++
+    scores.set(user.id, s); saveScores()
+    feedLine('right', user, first ? T.first : '✓', `+${pts}`)
+    $('found').innerHTML = T.found(round.found.size)
+  } else {
+    feedLine('wrong', user, text.slice(0, 40))
+  }
+}
+
+function onGift(user) {
+  toast(T.thanks(user.name))
+  if (round && !round.over) openHint(user.name)
+}
+
+async function playQuestion() {
+  const q = nextQuestion()
+  count++
+  round = { q, at: Date.now(), found: new Map(), hint: false, over: false }
+  $('qnum').textContent = `${T.q} ${count}`
+  // espaces insécables avant « ? ! : ; » et après « (typographie française), plus petit si la question est longue
+  const text = q.q[LANG].replace(/ ([?!:;»])/g, '\u00a0$1').replace(/« /g, '«\u00a0')
+  $('question').textContent = text
+  $('question').style.fontSize = text.length > 110 ? 'calc(44 * var(--u))' : text.length > 80 ? 'calc(48 * var(--u))' : ''
+  $('feed').replaceChildren()
+  $('found').innerHTML = T.found(0)
+  $('hint').className = 'hint locked'
+  $('mask').textContent = mask(q.r[LANG]).replace(/[^\s]/g, '•')
+  $('hintBy').textContent = ''
+  const fill = $('fill')
+  fill.className = 'fill'; fill.style.transition = 'none'; fill.style.transform = 'scaleX(1)'
+  show('sQuestion')
+  void fill.offsetWidth
+  fill.style.transition = `transform ${SEC}s linear`; fill.style.transform = 'scaleX(0)'
+  for (let t = SEC; t > 0; t--) {
+    $('secs').textContent = t
+    if (t <= 5) fill.classList.add('low')
+    if (t === Math.round(SEC * 0.4)) openHint(null)   // indice offert aux 40 % restants
+    await sleep(1000)
+  }
+  $('secs').textContent = 0
+  round.over = true
+}
+
+function rows(container, list, valueOf) {
+  container.replaceChildren()
+  list.forEach((p, i) => {
+    const r = el('div', 'row' + (i === 0 ? ' gold' : ''))
+    r.style.animationDelay = `${0.15 + i * 0.12}s`
+    r.append(el('span', 'rk bebas', i + 1), avatar(p.pic, p.name), el('span', 'nm', p.name), el('span', 'pt', valueOf(p)))
+    container.append(r)
+  })
+}
+
+async function playAnswer() {
+  $('answer').textContent = round.q.r[LANG]
+  const finders = [...round.found.values()].slice(0, 5)
+  if (finders.length) rows($('finders'), finders, (p) => `+${p.pts}`)
+  else $('finders').replaceChildren(el('div', 'none', T.none))
+  show('sAnswer')
+  await sleep(6000)
+}
+
+async function playBoard() {
+  const top = [...scores.values()].sort((a, b) => b.pts - a.pts).slice(0, 5)
+  if (!top.length) return
+  rows($('board'), top, (p) => `${p.pts} ${T.pts}`)
+  show('sBoard')
+  await sleep(8000)
+}
+
+async function loop() {
+  await document.fonts.ready
+  for (;;) {
+    await playQuestion()
+    await playAnswer()
+    if (count % BOARD_EVERY === 0) {
+      await playBoard()
+      show('sCta'); await sleep(6000)
+    }
+  }
+}
+
+/* ---- le chat : WebSocket de TikFinity (événements TikTok LIVE relayés) ---- */
+function userOf(d) {
+  const id = String(d.uniqueId || d.userId || d.user?.uniqueId || d.nickname || '')
+  const name = String(d.nickname || d.user?.nickname || d.uniqueId || '?').slice(0, 30)
+  const pic = d.profilePictureUrl || d.user?.profilePictureUrl || ''
+  return { id, name, pic }
+}
+let connected = false
+function connect() {
+  let ws
+  try { ws = new WebSocket(WS_URL) } catch { setTimeout(connect, 3000); return }
+  ws.onopen = () => { connected = true; $('status').classList.remove('on') }
+  ws.onclose = () => { connected = false; setTimeout(connect, 3000) }
+  ws.onerror = () => ws.close()
+  ws.onmessage = (m) => {
+    let msg; try { msg = JSON.parse(m.data) } catch { return }
+    const ev = msg.event || msg.type, d = msg.data || msg
+    if (!d || typeof d !== 'object') return
+    if (ev === 'chat') { const u = userOf(d); if (u.id) onChat(u, String(d.comment || '')) }
+    else if (ev === 'gift') {
+      if (d.giftType === 1 && !d.repeatEnd) return   // cadeau en série : on attend la fin
+      const u = userOf(d); if (u.id) onGift(u)
+    }
+  }
+}
+if (!DEMO) {
+  connect()
+  setTimeout(function check() { $('status').textContent = T.noChat; $('status').classList.toggle('on', !connected); setTimeout(check, 3000) }, 5000)
+}
+
+/* ---- démo : un faux chat pour essayer sans être en live ---- */
+if (DEMO) {
+  const NAMES = ['hugo_10', 'ines.foot', 'samir_om', 'lea.psg', 'tom_ol', 'nico.asse', 'yanis_rcl', 'manon_9', 'karim.b', 'jules_fcn', 'sofia.lyon', 'max_losc']
+  const pick = (a) => a[Math.floor(Math.random() * a.length)]
+  setInterval(() => {
+    if (!round || round.over) return
+    const name = pick(NAMES), u = { id: name, name, pic: '' }
+    const elapsed = (Date.now() - round.at) / 1000
+    const right = Math.random() < 0.08 + elapsed / SEC * 0.35
+    onChat(u, right ? round.q.r[LANG] : pick(ALL).r[LANG])
+  }, 700)
+  setInterval(() => { if (round && !round.over && Math.random() < 0.5) onGift({ id: 'g', name: pick(NAMES), pic: '' }) }, 9000)
+}
+
+loop()
+</script>
+</body>
+</html>
