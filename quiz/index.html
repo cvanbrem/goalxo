@@ -19,6 +19,7 @@
     &level=easy|medium|hard   niveau du quiz · &tlevel=easy,medium   niveaux des Top 10 · &themes=ligue 1|psg   thèmes du quiz
     &board=5               classement toutes les N manches
     &lang=fr|en|es|pt · &pos=top|center|bottom · &ws=ws://localhost:21213/ (autre source de chat)
+    &s=abc123              identifiant du live : un nouveau remet le classement à zéro, le même reprend après un rechargement
     &reset=1               remet le classement à zéro · &demo=1   fond sombre + faux chat
 -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@600;700;800;900&display=block">
@@ -330,7 +331,11 @@ const quizPool = QUIZ.filter((q) => q.d >= LEVEL[0] && q.d <= LEVEL[1] && q.q[LA
   (!THEMES.length || THEMES.some((t) => ` ${normalize(q.q[LANG] + ' ' + q.r[LANG])} `.includes(` ${t} `))))
 const topPool = TOP.filter((t) => TLEVELS.includes(t.level))
 const careerPool = CAREER.filter((p) => p.pop >= num('cpop', 0, 0, 500))
-if (P.get('reset')) { for (const k of ['scores', 'used-q', 'used-t', 'used-c']) try { localStorage.removeItem('goalxo-live-' + k) } catch {} }
+// Un live = un identifiant (s=…, donné par la régie) : nouveau live → classement à zéro ; même live rechargé → on reprend où on en était.
+const SESSION = P.get('s') || ''
+const clearLive = () => { for (const k of ['scores', 'used-q', 'used-t', 'used-c', 'state']) try { localStorage.removeItem('goalxo-live-' + k) } catch {} }
+if (P.get('reset') || (SESSION && store.get('goalxo-live-session', '') !== SESSION)) { clearLive(); store.set('goalxo-live-session', SESSION) }
+const saved = SESSION ? store.get('goalxo-live-state', null) : null
 function pickFrom(pool, all, key, id, idOf) {
   if (id) { const f = all.find((x) => String(idOf(x)) === id); if (f) return f }
   const k = 'goalxo-live-used-' + key
@@ -345,7 +350,7 @@ function pickFrom(pool, all, key, id, idOf) {
 /* ---- le programme : la régie choisit les manches (prog), puis on tire au hasard selon le mélange (mix) ---- */
 const PROG = (P.get('prog') || '').split(',').filter(Boolean).map((tok) => { const [g, ...id] = tok.split(':'); return { g, id: id.join(':') || null } }).filter((r) => 'qtc'.includes(r.g))
 const MIX = (() => { const m = { q: 3, t: 1, c: 1 }; const s = P.get('mix'); if (s) { m.q = m.t = m.c = 0; for (const [, g, w] of s.matchAll(/([qtc])(\d+)/g)) m[g] = +w } return m })()
-let progAt = 0
+let progAt = saved?.progAt || 0
 function nextRound() {
   if (progAt < PROG.length) return PROG[progAt++]
   const total = MIX.q + MIX.t + MIX.c || 1
@@ -411,8 +416,9 @@ function mask(answer) {   // indice du quiz : première lettre de chaque mot
     [...w].map((c, j) => j === 0 || !/[\p{L}\p{N}]/u.test(c) ? c.toUpperCase() : '_').join('\u2009')).filter(Boolean).join('\u2003\u2003')
 }
 
-let round = null, count = 0
-const started = Date.now()
+let round = null, count = saved?.count || 0
+const started = saved?.started || Date.now()
+const saveState = () => { if (SESSION) store.set('goalxo-live-state', { progAt, count, started }) }
 
 /* Quiz : une question, réponse libre dans le chat. */
 async function playQuiz(id) {
@@ -552,6 +558,7 @@ async function loop() {
     if (DUR && Date.now() - started >= DUR * 60000) break
     const next = nextRound()
     count++
+    saveState()
     $('tag').lastChild.textContent = T.tags[next.g]
     $('qnum').textContent = `${T.round} ${count}`
     if (next.g === 't') await playTop(next.id)
