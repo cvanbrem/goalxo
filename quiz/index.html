@@ -21,6 +21,8 @@
     &lang=fr|en|es|pt · &pos=top|center|bottom · &ws=ws://localhost:21213/ (autre source de chat)
     &s=abc123              identifiant du live : un nouveau remet le classement à zéro, le même reprend après un rechargement
     &voix=1                une voix annonce ce qui se passe (synthèse vocale du système) · &voixnom=Thomas · &voixdebit=1.05
+    &musique=1             musique de fond en boucle (musique.mp3, Kevin MacLeod, CC BY 4.0) · &musvol=10   volume en % (baisse quand la voix parle)
+    &safe=0                sans la zone sûre TikTok (par défaut, en portrait, la carte évite le haut, le bas et les bords de l'écran)
     &reset=1               remet le classement à zéro · &demo=1   fond sombre + faux chat
 -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@600;700;800;900&display=block">
@@ -151,6 +153,23 @@ body.demo { background:#2a3140 linear-gradient(160deg,#39465c,#14181f); }
 .crow.new { animation:flash .6s; }
 .feed.small .line { font-size:calc(24 * var(--u)); }
 .final { color:var(--lime); }
+
+/* Zone sûre TikTok LIVE : en portrait (source étirée sur tout l'écran), la carte évite le haut (pseudo, viewers),
+   le bas (commentaires, cadeaux, barre) et les bords. &safe=0 pour l'enlever. */
+@media (max-aspect-ratio: 3/4) {
+  body.safe { --u:min(calc(90vw / 1000), calc(50vh / 1060)); }
+  body.safe .stage { padding:14vh 5vw 36vh; }
+}
+
+/* Visuel épuré : seulement l'énoncé, les réponses et les réponses du chat (pas de petits textes ni de filets). */
+.tag, .qnum, .ask, .hint .lbl, .hint .by, #found, #tFound, #cFound, .kicker, .crow .st, .trow .nm small, .cta .store small { display:none !important; }
+.hint { border:none; background:rgba(255,255,255,.06); }
+.hint.open { border:none; background:rgba(200,255,61,.14); }
+.line.wrong .what { text-decoration:none; }
+.feed.small .line { font-size:calc(28 * var(--u)); }
+.answer { margin-top:calc(40 * var(--u)); }
+.credit { margin-top:calc(30 * var(--u)); font-weight:800; font-size:calc(26 * var(--u)); opacity:.7; display:none; }
+body.music .credit { display:block; }
 </style>
 </head>
 <body>
@@ -176,6 +195,7 @@ body.demo { background:#2a3140 linear-gradient(160deg,#39465c,#14181f); }
       <div class="ttitle" id="tTitle"></div>
       <div class="timer"><div class="track"><div class="fill" id="tFill"></div></div><div class="secs bebas" id="tSecs"></div></div>
       <div class="tgrid" id="tGrid"></div>
+      <div class="feed" id="tFeed"></div>
       <div class="found" id="tFound"></div>
     </div>
 
@@ -207,7 +227,9 @@ body.demo { background:#2a3140 linear-gradient(160deg,#39465c,#14181f); }
         <div class="store"><svg viewBox="0 0 24 24" style="width:1.1em;height:1.1em;fill:currentColor"><path d="M5 3.2v17.6c0 .8.9 1.3 1.6.9l14.6-8.8c.7-.4.7-1.4 0-1.8L6.6 2.3C5.9 1.9 5 2.4 5 3.2z"/></svg><span><small id="ctaAndroid"></small>Google Play</span></div>
       </div>
       <div class="bio bebas" id="cta3"></div>
+      <div class="credit">♪ Kevin MacLeod (incompetech.com) · CC BY 4.0</div>
     </div>
+    <audio id="music" src="musique.mp3" loop preload="auto"></audio>
 
     <div class="toast" id="toast"></div>
     <div class="status" id="status"></div>
@@ -229,6 +251,7 @@ const DUR = num('dur', 0, 0, 600)   // minutes ; 0 = sans fin
 const WS_URL = P.get('ws') || 'ws://localhost:21213/'
 const DEMO = !!P.get('demo')
 if (DEMO) document.body.classList.add('demo')
+if (P.get('safe') !== '0') document.body.classList.add('safe')
 const pos = P.get('pos'); if (pos === 'top' || pos === 'bottom') document.getElementById('stage').classList.add(pos)
 document.documentElement.lang = LANG
 
@@ -334,7 +357,7 @@ const topPool = TOP.filter((t) => TLEVELS.includes(t.level))
 const careerPool = CAREER.filter((p) => p.pop >= num('cpop', 74, 0, 500))   // ~150 joueurs les plus connus
 // Un live = un identifiant (s=…, donné par la régie) : nouveau live → classement à zéro ; même live rechargé → on reprend où on en était.
 const SESSION = P.get('s') || ''
-const clearLive = () => { for (const k of ['scores', 'used-q', 'used-t', 'used-c', 'state']) try { localStorage.removeItem('goalxo-live-' + k) } catch {} }
+const clearLive = () => { for (const k of ['scores', 'used-q', 'used-t', 'used-c', 'state', 'music']) try { localStorage.removeItem('goalxo-live-' + k) } catch {} }
 if (P.get('reset') || (SESSION && store.get('goalxo-live-session', '') !== SESSION)) { clearLive(); store.set('goalxo-live-session', SESSION) }
 const saved = SESSION ? store.get('goalxo-live-state', null) : null
 function pickFrom(pool, all, key, id, idOf) {
@@ -381,19 +404,19 @@ const V = {
   fr: { q: (n, t) => `Question ${n}. ${t}`, first: (n) => `${n} trouve en premier !`, last5: 'Plus que cinq secondes !', hint: (by) => by ? `Indice offert par ${by} !` : 'Petit indice !',
     answer: (a, n) => n ? `La réponse : ${a}. Bravo ${n} !` : `Personne n'a trouvé ! La réponse était : ${a}.`, top: (t) => `Top 10 ! ${t}. Citez-les dans le chat !`, topFound: (a, n) => `${a}, trouvé par ${n} !`,
     career: 'Qui a fait cette carrière ? Les clubs arrivent un par un !', board: (n, p) => `Au classement, ${n} est en tête avec ${p} points !`, final: (n) => `C'est terminé ! Bravo à ${n}, vainqueur du live !`,
-    cta: 'Le quiz continue dans l’appli GoalXO. Lien en bio !', gift: (n) => `Merci ${n} pour le cadeau !` },
+    cta: 'Le quiz continue dans l’appli GoalXO. Lien en bio !', missed: (l) => `Il manquait : ${l}.`, allFound: 'Vous les avez tous trouvés, bravo !', gift: (n) => `Merci ${n} pour le cadeau !` },
   en: { q: (n, t) => `Question ${n}. ${t}`, first: (n) => `${n} gets it first!`, last5: 'Five seconds left!', hint: (by) => by ? `Hint from ${by}!` : 'Here is a hint!',
     answer: (a, n) => n ? `The answer: ${a}. Well done ${n}!` : `Nobody got it! The answer was: ${a}.`, top: (t) => `Top 10! ${t}. Name them in the chat!`, topFound: (a, n) => `${a}, found by ${n}!`,
     career: 'Whose career is this? The clubs come one by one!', board: (n, p) => `${n} leads with ${p} points!`, final: (n) => `That's it! Well done ${n}, winner of the live!`,
-    cta: 'The quiz goes on in the GoalXO app. Link in bio!', gift: (n) => `Thanks ${n} for the gift!` },
+    cta: 'The quiz goes on in the GoalXO app. Link in bio!', missed: (l) => `You missed: ${l}.`, allFound: 'You found them all, well done!', gift: (n) => `Thanks ${n} for the gift!` },
   es: { q: (n, t) => `Pregunta ${n}. ${t}`, first: (n) => `¡${n} acierta primero!`, last5: '¡Quedan cinco segundos!', hint: (by) => by ? `¡Pista de ${by}!` : '¡Una pista!',
     answer: (a, n) => n ? `La respuesta: ${a}. ¡Bravo ${n}!` : `¡Nadie acertó! La respuesta era: ${a}.`, top: (t) => `¡Top 10! ${t}. ¡Dilos en el chat!`, topFound: (a, n) => `¡${a}, por ${n}!`,
     career: '¿De quién es esta carrera? ¡Los clubes llegan uno a uno!', board: (n, p) => `¡${n} lidera con ${p} puntos!`, final: (n) => `¡Se acabó! ¡Bravo ${n}, ganador del directo!`,
-    cta: 'El quiz sigue en la app GoalXO. ¡Enlace en la bio!', gift: (n) => `¡Gracias ${n} por el regalo!` },
+    cta: 'El quiz sigue en la app GoalXO. ¡Enlace en la bio!', missed: (l) => `Faltaron: ${l}.`, allFound: '¡Los encontraron todos, bravo!', gift: (n) => `¡Gracias ${n} por el regalo!` },
   pt: { q: (n, t) => `Pergunta ${n}. ${t}`, first: (n) => `${n} acertou primeiro!`, last5: 'Faltam cinco segundos!', hint: (by) => by ? `Dica de ${by}!` : 'Uma dica!',
     answer: (a, n) => n ? `A resposta: ${a}. Parabéns ${n}!` : `Ninguém acertou! A resposta era: ${a}.`, top: (t) => `Top 10! ${t}. Diga no chat!`, topFound: (a, n) => `${a}, por ${n}!`,
     career: 'De quem é esta carreira? Os clubes vêm um por um!', board: (n, p) => `${n} lidera com ${p} pontos!`, final: (n) => `Acabou! Parabéns ${n}, vencedor da live!`,
-    cta: 'O quiz continua no app GoalXO. Link na bio!', gift: (n) => `Valeu ${n} pelo presente!` },
+    cta: 'O quiz continua no app GoalXO. Link na bio!', missed: (l) => `Faltaram: ${l}.`, allFound: 'Vocês acharam todos, parabéns!', gift: (n) => `Valeu ${n} pelo presente!` },
 }[LANG]
 const LOCALES = { fr: 'fr-FR', en: 'en-US', es: 'es-ES', pt: 'pt-BR' }
 let voiceObj = null
@@ -415,6 +438,25 @@ function say(text, mode) {
   u.lang = LOCALES[LANG]; if (voiceObj) u.voice = voiceObj
   u.rate = Number(P.get('voixdebit')) || 1.05
   speechSynthesis.speak(u)
+}
+
+/* ---- musique de fond (option musique=1) : en boucle, très bas, baisse quand la voix parle ---- */
+const MUSIC = !!P.get('musique')
+if (MUSIC) {
+  document.body.classList.add('music')
+  const a = $('music'), base = num('musvol', 10, 1, 100) / 100
+  a.volume = base
+  const pos = Number(store.get('goalxo-live-music', 0)) || 0
+  if (SESSION && pos > 0) a.addEventListener('loadedmetadata', () => { if (pos < a.duration) a.currentTime = pos }, { once: true })
+  const start = () => a.play().catch(() => {})
+  start()
+  for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, start)
+  setInterval(() => { if (a.paused) start() }, 5000)   // si le navigateur a bloqué la lecture automatique
+  setInterval(() => {
+    const target = VOICE && speechSynthesis.speaking ? base * 0.4 : base
+    a.volume = Math.max(0, Math.min(1, a.volume + (target - a.volume) * 0.25))
+  }, 100)
+  setInterval(() => { if (SESSION && !a.paused) store.set('goalxo-live-music', a.currentTime) }, 5000)
 }
 
 /* ---- écrans ---- */
@@ -511,8 +553,11 @@ async function playTop(id) {
     row.append(el('span', 'rk bebas', a.rank), nm, el('span', 'vl bebas', `${a.value}`))
     grid.append(row); return row
   })
-  $('tFound').innerHTML = T.tfound(0, ans.length)
+  $('tFound').innerHTML = T.tfound(0, ans.length); $('tFeed').replaceChildren()
   r.onChat = (user, msg) => {
+    if (!onTopChat(user, msg)) feedLine($('tFeed'), 'wrong', user, msg.slice(0, 40))
+  }
+  const onTopChat = (user, msg) => {
     for (let i = 0; i < ans.length; i++) {
       if (r.found.has(i) || !isRight(msg, acc[i])) continue
       const first = r.found.size === 0, pts = speedPoints(Date.now() - r.at, TSEC) + (first ? 50 : 0)
@@ -521,8 +566,10 @@ async function playTop(id) {
       row.children[1].replaceChildren(el('span', null, label(ans[i])), el('small', null, `${user.name} · +${pts}`))
       say(V.topFound(label(ans[i]), spoken(user.name)), 'idle')
       $('tFound').innerHTML = T.tfound(r.found.size, ans.length)
-      return
+      feedLine($('tFeed'), 'right', user, label(ans[i]), `+${pts}`)
+      return true
     }
+    return false
   }
   r.onGift = () => {   // un cadeau : la première lettre du prochain nom encore caché
     const i = ans.findIndex((_, k) => !r.found.has(k) && !rowsEl[k].dataset.hint)
@@ -535,7 +582,11 @@ async function playTop(id) {
   await countdown(TSEC, $('tFill'), $('tSecs'), null, () => r.found.size === ans.length)
   r.over = true
   rowsEl.forEach((row, i) => { if (!r.found.has(i)) { row.className = 'trow missed'; row.children[1].replaceChildren(el('span', null, label(ans[i]))) } })
+  // La voix lit les noms que le chat n'a pas trouvés ; l'écran reste le temps qu'elle finisse.
+  const missed = ans.filter((_, i) => !r.found.has(i)).map(label)
+  say(missed.length ? V.missed(missed.join(', ')) : V.allFound, 'now')
   await sleep(6000)
+  for (let w = 0; VOICE && w < 40 && (speechSynthesis.speaking || speechSynthesis.pending); w++) await sleep(250)
 }
 
 /* Carrière : les clubs se dévoilent un par un, le chat donne le joueur. */
