@@ -20,6 +20,7 @@
     &board=5               classement toutes les N manches
     &lang=fr|en|es|pt · &pos=top|center|bottom · &ws=ws://localhost:21213/ (autre source de chat)
     &s=abc123              identifiant du live : un nouveau remet le classement à zéro, le même reprend après un rechargement
+    &voix=1                une voix annonce ce qui se passe (synthèse vocale du système) · &voixnom=Thomas · &voixdebit=1.05
     &reset=1               remet le classement à zéro · &demo=1   fond sombre + faux chat
 -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@600;700;800;900&display=block">
@@ -373,6 +374,49 @@ function avatar(pic, name) {
   return a
 }
 
+
+/* ---- la voix (option voix=1) : un commentateur annonce ce qui se passe, avec la synthèse vocale du système ---- */
+const VOICE = !!P.get('voix') && 'speechSynthesis' in window
+const V = {
+  fr: { q: (n, t) => `Question ${n}. ${t}`, first: (n) => `${n} trouve en premier !`, last5: 'Plus que cinq secondes !', hint: (by) => by ? `Indice offert par ${by} !` : 'Petit indice !',
+    answer: (a, n) => n ? `La réponse : ${a}. Bravo ${n} !` : `Personne n'a trouvé ! La réponse était : ${a}.`, top: (t) => `Top 10 ! ${t}. Citez-les dans le chat !`, topFound: (a, n) => `${a}, trouvé par ${n} !`,
+    career: 'Qui a fait cette carrière ? Les clubs arrivent un par un !', board: (n, p) => `Au classement, ${n} est en tête avec ${p} points !`, final: (n) => `C'est terminé ! Bravo à ${n}, vainqueur du live !`,
+    cta: 'Le quiz continue dans l’appli GoalXO. Lien en bio !', gift: (n) => `Merci ${n} pour le cadeau !` },
+  en: { q: (n, t) => `Question ${n}. ${t}`, first: (n) => `${n} gets it first!`, last5: 'Five seconds left!', hint: (by) => by ? `Hint from ${by}!` : 'Here is a hint!',
+    answer: (a, n) => n ? `The answer: ${a}. Well done ${n}!` : `Nobody got it! The answer was: ${a}.`, top: (t) => `Top 10! ${t}. Name them in the chat!`, topFound: (a, n) => `${a}, found by ${n}!`,
+    career: 'Whose career is this? The clubs come one by one!', board: (n, p) => `${n} leads with ${p} points!`, final: (n) => `That's it! Well done ${n}, winner of the live!`,
+    cta: 'The quiz goes on in the GoalXO app. Link in bio!', gift: (n) => `Thanks ${n} for the gift!` },
+  es: { q: (n, t) => `Pregunta ${n}. ${t}`, first: (n) => `¡${n} acierta primero!`, last5: '¡Quedan cinco segundos!', hint: (by) => by ? `¡Pista de ${by}!` : '¡Una pista!',
+    answer: (a, n) => n ? `La respuesta: ${a}. ¡Bravo ${n}!` : `¡Nadie acertó! La respuesta era: ${a}.`, top: (t) => `¡Top 10! ${t}. ¡Dilos en el chat!`, topFound: (a, n) => `¡${a}, por ${n}!`,
+    career: '¿De quién es esta carrera? ¡Los clubes llegan uno a uno!', board: (n, p) => `¡${n} lidera con ${p} puntos!`, final: (n) => `¡Se acabó! ¡Bravo ${n}, ganador del directo!`,
+    cta: 'El quiz sigue en la app GoalXO. ¡Enlace en la bio!', gift: (n) => `¡Gracias ${n} por el regalo!` },
+  pt: { q: (n, t) => `Pergunta ${n}. ${t}`, first: (n) => `${n} acertou primeiro!`, last5: 'Faltam cinco segundos!', hint: (by) => by ? `Dica de ${by}!` : 'Uma dica!',
+    answer: (a, n) => n ? `A resposta: ${a}. Parabéns ${n}!` : `Ninguém acertou! A resposta era: ${a}.`, top: (t) => `Top 10! ${t}. Diga no chat!`, topFound: (a, n) => `${a}, por ${n}!`,
+    career: 'De quem é esta carreira? Os clubes vêm um por um!', board: (n, p) => `${n} lidera com ${p} pontos!`, final: (n) => `Acabou! Parabéns ${n}, vencedor da live!`,
+    cta: 'O quiz continua no app GoalXO. Link na bio!', gift: (n) => `Valeu ${n} pelo presente!` },
+}[LANG]
+const LOCALES = { fr: 'fr-FR', en: 'en-US', es: 'es-ES', pt: 'pt-BR' }
+let voiceObj = null
+function pickVoice() {
+  const vs = speechSynthesis.getVoices().filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith(LANG))
+  const wanted = P.get('voixnom') || (LANG === 'fr' ? 'Thomas' : '')   // Thomas : la voix française la plus naturelle sur Mac
+  voiceObj = (wanted && vs.find((v) => v.name.toLowerCase().includes(wanted.toLowerCase()))) ||
+    vs.find((v) => /premium|enhanced|amélioré/i.test(v.name)) || vs.find((v) => v.lang.replace('_', '-') === LOCALES[LANG]) || vs[0] || null
+}
+if (VOICE) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice }
+// Un pseudo lisible à voix haute : « hugo_10 » → « hugo ».
+const spoken = (name) => String(name).replace(/[_.\-@]+/g, ' ').replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim() || String(name)
+// say : passe après ce qui est en cours ; sayNow : coupe et parle ; sayIfIdle : seulement si personne ne parle (événements fréquents).
+function say(text, mode) {
+  if (!VOICE || !text) return
+  if (mode === 'idle' && (speechSynthesis.speaking || speechSynthesis.pending)) return
+  if (mode === 'now') speechSynthesis.cancel()
+  const u = new SpeechSynthesisUtterance(text)
+  u.lang = LOCALES[LANG]; if (voiceObj) u.voice = voiceObj
+  u.rate = Number(P.get('voixdebit')) || 1.05
+  speechSynthesis.speak(u)
+}
+
 /* ---- écrans ---- */
 function show(id) {
   for (const s of document.querySelectorAll('.screen')) s.classList.remove('on')
@@ -431,6 +475,7 @@ async function playQuiz(id) {
   $('hint').className = 'hint locked'; $('mask').textContent = mask(q.r[LANG]).replace(/[^\s\u2009\u2003]/g, '•'); $('hintBy').textContent = ''
   const openHint = (by) => {
     if (r.hint) return; r.hint = true
+    say(V.hint(by && spoken(by)), 'idle')
     $('hint').className = 'hint open'; $('mask').textContent = mask(q.r[LANG]); $('hintBy').textContent = by ? `${T.hintBy} ${by}` : ''
   }
   r.onChat = (user, msg) => {
@@ -439,12 +484,14 @@ async function playQuiz(id) {
       const first = r.found.size === 0, pts = speedPoints(Date.now() - r.at, SEC) + (first ? 50 : 0)
       r.found.set(user.id, { ...user, pts }); addScore(user, pts)
       feedLine($('feed'), 'right', user, first ? T.first : '✓', `+${pts}`); $('found').innerHTML = T.found(r.found.size)
+      if (first) say(V.first(spoken(user.name)), 'idle')
     } else feedLine($('feed'), 'wrong', user, msg.slice(0, 40))
   }
   r.onGift = (user) => openHint(user.name)
   r.demo = (t) => Math.random() < 0.08 + t * 0.35 ? q.r[LANG] : QUIZ[Math.floor(Math.random() * QUIZ.length)].r[LANG]
   show('sQuestion')
-  await countdown(SEC, $('fill'), $('secs'), (t) => { if (t === Math.round(SEC * 0.4)) openHint(null) })
+  say(V.q(count, q.q[LANG]), 'now')
+  await countdown(SEC, $('fill'), $('secs'), (t) => { if (t === Math.round(SEC * 0.4)) openHint(null); if (t === 5) say(V.last5, 'idle') })
   r.over = true
   await playAnswer(q.r[LANG], [...r.found.values()])
 }
@@ -472,6 +519,7 @@ async function playTop(id) {
       r.found.set(i, user); addScore(user, pts)
       const row = rowsEl[i]; row.className = 'trow found'
       row.children[1].replaceChildren(el('span', null, label(ans[i])), el('small', null, `${user.name} · +${pts}`))
+      say(V.topFound(label(ans[i]), spoken(user.name)), 'idle')
       $('tFound').innerHTML = T.tfound(r.found.size, ans.length)
       return
     }
@@ -483,6 +531,7 @@ async function playTop(id) {
   }
   r.demo = (t) => { const free = ans.filter((_, k) => !r.found.has(k)); return free.length && Math.random() < 0.25 + t * 0.3 ? free[Math.floor(Math.random() * free.length)].name.split(' ').pop() : CAREER[Math.floor(Math.random() * CAREER.length)].n }
   show('sTop')
+  say(V.top(L[LANG] || L.en), 'now')
   await countdown(TSEC, $('tFill'), $('tSecs'), null, () => r.found.size === ans.length)
   r.over = true
   rowsEl.forEach((row, i) => { if (!r.found.has(i)) { row.className = 'trow missed'; row.children[1].replaceChildren(el('span', null, label(ans[i]))) } })
@@ -514,11 +563,13 @@ async function playCareer(id) {
       const first = r.found.size === 0, pts = speedPoints(Date.now() - r.at, CSEC) + (first ? 50 : 0)
       r.found.set(user.id, { ...user, pts }); addScore(user, pts)
       feedLine($('cFeed'), 'right', user, first ? T.first : '✓', `+${pts}`); $('cFound').innerHTML = T.found(r.found.size)
+      if (first) say(V.first(spoken(user.name)), 'idle')
     } else feedLine($('cFeed'), 'wrong', user, msg.slice(0, 30))
   }
   r.onGift = reveal
   r.demo = (t) => Math.random() < 0.05 + t * 0.4 ? p.n.split(' ').pop() : CAREER[Math.floor(Math.random() * CAREER.length)].n
   show('sCareer')
+  say(V.career, 'now')
   const step = Math.max(2, Math.floor(CSEC / (rowsEl.length + 1)))
   await countdown(CSEC, $('cFill'), $('cSecs'), (t) => { const gone = CSEC - t; if (gone > 0 && gone % step === 0) reveal() })
   r.over = true
@@ -541,6 +592,7 @@ async function playAnswer(answer, finders) {
   if (finders.length) rows($('finders'), finders.slice(0, 5), (p) => `+${p.pts}`)
   else $('finders').replaceChildren(el('div', 'none', T.none))
   show('sAnswer')
+  say(V.answer(answer, finders.length ? spoken(finders[0].name) : ''), 'now')
   await sleep(6000)
 }
 async function playBoard(final) {
@@ -549,6 +601,7 @@ async function playBoard(final) {
   $('boardTitle').innerHTML = final ? T.final : T.board
   rows($('board'), top, (p) => `${p.pts} ${T.pts}`)
   show('sBoard')
+  say(final ? V.final(spoken(top[0].name)) : V.board(spoken(top[0].name), top[0].pts), 'now')
   await sleep(final ? 12000 : 8000)
 }
 
@@ -565,11 +618,11 @@ async function loop() {
     else if (next.g === 'c') await playCareer(next.id)
     else await playQuiz(next.id)
     round = null
-    if (count % BOARD_EVERY === 0) { await playBoard(false); show('sCta'); await sleep(6000) }
+    if (count % BOARD_EVERY === 0) { await playBoard(false); show('sCta'); say(V.cta); await sleep(6000) }
   }
   // fin du live : podium final et appel à l'appli, en boucle
   $('tag').lastChild.textContent = 'GOALXO LIVE'; $('qnum').textContent = ''
-  for (;;) { await playBoard(true); show('sCta'); await sleep(10000) }
+  for (;;) { await playBoard(true); show('sCta'); say(V.cta); await sleep(10000) }
 }
 
 /* ---- le chat : WebSocket de TikFinity (événements TikTok LIVE relayés) ---- */
@@ -586,6 +639,7 @@ function onChat(user, text) {
 }
 function onGift(user) {
   toast(T.thanks(user.name))
+  say(V.gift(spoken(user.name)), 'idle')
   if (round && !round.over) round.onGift(user)
 }
 let connected = false
